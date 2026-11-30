@@ -19,6 +19,7 @@
     validation: null, wrap: true, autoSaveMs: 5000, autoSaveTimer: 0,
     cmDocs: new Map(), binaryDoc: null, readerPrefs: null, followReader: false,
     docMode: false, docChapter: "", docBefore: "", docAfter: "", docLoading: false, docLastText: "", docRange: null,
+    previewRel: "", previewReady: false,
   };
   let cm = null;
   const THEMES = ["lyra", "violet", "emerald", "sunset", "sakura", "light"];
@@ -406,6 +407,39 @@
     parts.push(text.slice(last));
     return parts.join("");
   }
+  function bindPreviewDocument(doc) {
+    if (!doc || doc.__lyraPreviewBound) return;
+    doc.__lyraPreviewBound = true;
+    doc.addEventListener("click", (event) => {
+      const a = event.target && event.target.closest ? event.target.closest("[data-lyra-href]") : null;
+      if (!a) return;
+      event.preventDefault();
+      try { parent.postMessage({ type: "epub-preview-open", path: a.getAttribute("data-lyra-href") }, "*"); } catch { }
+    });
+  }
+  async function rewriteBodyHtml(text, fileRel) {
+    const doc = new DOMParser().parseFromString(text, "text/html");
+    const baseDir = dirOf(fileRel);
+    for (const el of Array.from(doc.querySelectorAll("[src]"))) {
+      const raw = el.getAttribute("src") || "";
+      if (/^(?:[a-z]+:|\/\/|data:|#)/i.test(raw)) continue;
+      const target = resolvePath(baseDir, raw);
+      if (!target) continue;
+      const url = await blobUrlFor(target);
+      if (url) el.setAttribute("src", url);
+    }
+    for (const el of Array.from(doc.querySelectorAll("a[href]"))) {
+      const raw = el.getAttribute("href") || "";
+      if (/^(?:[a-z]+:|\/\/|#|mailto:|javascript:)/i.test(raw)) continue;
+      const target = resolvePath(baseDir, raw);
+      if (!target) continue;
+      el.setAttribute("data-lyra-href", target);
+      el.removeAttribute("href");
+    }
+    for (const el of Array.from(doc.querySelectorAll("[style]"))) el.setAttribute("style", await rewriteCss(el.getAttribute("style") || "", baseDir));
+    for (const style of Array.from(doc.querySelectorAll("style"))) style.textContent = await rewriteCss(style.textContent || "", baseDir);
+    return doc.body ? doc.body.innerHTML : "";
+  }
   async function rewriteHtml(text, fileRel) {
     const doc = new DOMParser().parseFromString(text, "text/html");
     const baseDir = dirOf(fileRel);
@@ -440,9 +474,7 @@
     for (const style of Array.from(doc.querySelectorAll("style"))) {
       style.textContent = await rewriteCss(style.textContent || "", baseDir);
     }
-    const title = doc.title || baseName(fileRel);
-    const script = '<script>document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("[data-lyra-href]"):null;if(a){e.preventDefault();parent.postMessage({type:"epub-preview-open",path:a.getAttribute("data-lyra-href")},"*");}});<\/script>';
-    return (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : "<!doctype html>") + doc.documentElement.outerHTML.replace("</body>", script + "</body>");
+    return (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : "<!doctype html>") + doc.documentElement.outerHTML;
   }
   // ---------- 分页预览：尽量贴近阅读器的整页排版 ----------
   const PREVIEW_THEMES = {
@@ -563,7 +595,9 @@
     const total = Math.max(1, Math.ceil((content.scrollWidth + gap) / (pageW + gap)));
     state.paged = { doc, content, total, page: 0, pageW, pageH, gap };
     goPreviewPage(0);
-    // 点击左右区域翻页；拖选文字、点击文字后不翻页
+    // 点击左右区域翻页；拖选文字、点击文字后不翻页（同一 document 只绑定一次）
+    if (!doc.__lyraPageClickBound) {
+    doc.__lyraPageClickBound = true;
     let downX = 0, downY = 0, downAt = 0, hadSelection = false;
     doc.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
@@ -580,6 +614,7 @@
       if (moved > 6 || Date.now() - downAt > 900) return;
       turnPreviewPage(event.clientX < doc.documentElement.clientWidth / 2 ? -1 : 1);
     }, true);
+    }
   }
   function goPreviewPage(n) {
     const p = state.paged; if (!p) return;
@@ -595,6 +630,8 @@
     const frame = $("preview");
     if (!frame || !frame.contentDocument) return;
     const doc = frame.contentDocument;
+    state.previewReady = true;
+    bindPreviewDocument(doc);
     if (state.previewMode !== "paged" || state.previewKind !== "html") { state.paged = null; updatePreviewControls(); return; }
     try { setupPagedPreview(doc); } catch (e) { state.paged = null; }
     updatePreviewControls();
@@ -848,6 +885,36 @@
     });
   }
 
+  async function refreshPreviewBody(rel) {
+    const frame = $("preview");
+    if (!frame || !frame.contentDocument || !frame.contentDocument.body) return false;
+    const token = ++state.previewToken;
+    const text = await entryText(rel);
+    if (token !== state.previewToken) return true;
+    const inner = await rewriteBodyHtml(text, rel);
+    if (token !== state.previewToken) return true;
+    const doc = frame.contentDocument;
+    const paged = state.previewMode === "paged" && state.previewKind === "html";
+    const oldPage = state.paged ? state.paged.page : 0;
+    let scrollRatio = 0;
+    if (!paged) {
+      const de = doc.documentElement;
+      scrollRatio = de.scrollTop / Math.max(1, de.scrollHeight - de.clientHeight);
+    }
+    doc.body.innerHTML = inner;
+    if (paged) {
+      state.paged = null;
+      try { setupPagedPreview(doc); goPreviewPage(oldPage); } catch { state.paged = null; }
+    } else {
+      const de = doc.documentElement;
+      const max = Math.max(0, de.scrollHeight - de.clientHeight);
+      de.scrollTop = Math.round(scrollRatio * max);
+      try { doc.body.scrollTop = de.scrollTop; } catch { }
+    }
+    schedulePreviewSync();
+    return true;
+  }
+
   function rerenderPreview() {
     const rel = currentPreviewRel();
     if (rel) renderPreview(rel).catch(() => { });
@@ -869,6 +936,8 @@
         state.paged = null; updatePreviewControls();
       } else {
         state.previewKind = "source";
+        state.previewRel = "";
+        state.previewReady = false;
         frame.srcdoc = '<html><body style="margin:0;padding:24px;font:14px/1.7 system-ui;color:#555;background:#fff">' + escapeHtml(rel) + '<br>仅源码编辑，无 HTML 预览</body></html>';
         info.textContent = "源码";
         state.paged = null; updatePreviewControls();
@@ -879,6 +948,8 @@
     const html = await rewriteHtml(text, rel);
     if (token !== state.previewToken) return;
     state.previewKind = "html";
+    state.previewRel = rel;
+    state.previewReady = false;
     state.paged = null;
     frame.srcdoc = html;
     info.textContent = "HTML 预览";
@@ -2557,11 +2628,17 @@
   }
   function schedulePreviewRefresh() {
     clearTimeout(state.previewTimer);
-    state.previewTimer = setTimeout(() => {
+    state.previewTimer = setTimeout(async () => {
       if (!state.zip) return;
       const rel = (extOf(state.current) === ".css" && state.previewTarget && state.zip.file(state.previewTarget))
         ? state.previewTarget : state.current;
-      if (rel) renderPreview(rel).catch(() => { });
+      if (!rel) return;
+      const canIncremental = state.previewKind === "html" && state.previewRel === rel && state.previewReady &&
+        extOf(state.current) !== ".css";
+      if (canIncremental) {
+        try { if (await refreshPreviewBody(rel)) return; } catch { }
+      }
+      renderPreview(rel).catch(() => { });
     }, 260);
   }
   // ---------- 源码格式化 / 行编辑 ----------
