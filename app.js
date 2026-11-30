@@ -2011,11 +2011,30 @@
     const cleanTitle = String(title).trim() || "第 " + count + " 章";
     const opfPath = await findOpfPath();
     const contentDir = opfPath ? dirOf(opfPath) : "";
+    // 新章节优先复用当前/已有章节的 <head>（CSS link、style、命名空间）和 body 属性，
+    // 否则新文件只有裸 HTML，阅读器里字体/版式会和前文不一致。
+    const htmlFiles = listFiles().filter((f) => isHtmlFile(f));
+    const chapterCandidates = htmlFiles.filter((f) => !/(^|\/)nav\.x?html?$/i.test(f) && !/(^|\/)toc\.x?html?$/i.test(f));
+    const currentIsChapter = state.current && chapterCandidates.includes(state.current);
+    const templateRel = currentIsChapter ? state.current : (chapterCandidates[0] || htmlFiles[0] || "");
+    const templateText = templateRel && state.zip.file(templateRel) ? await entryText(templateRel) : "";
+    const chapterDir = templateRel ? dirOf(templateRel) : contentDir;
     const stem = "chapter-" + count;
-    let rel = (contentDir ? contentDir + "/" : "") + stem + ".xhtml";
+    let rel = (chapterDir ? chapterDir + "/" : "") + stem + ".xhtml";
     let i = count;
-    while (state.zip.file(rel)) { i++; rel = (contentDir ? contentDir + "/" : "") + "chapter-" + i + ".xhtml"; }
-    const doc = '<?xml version="1.0" encoding="utf-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml">\n<head><title>' + xmlEscape(cleanTitle) + '</title></head>\n<body>\n<h1>' + xmlEscape(cleanTitle) + '</h1>\n<p></p>\n</body>\n</html>\n';
+    while (state.zip.file(rel)) { i++; rel = (chapterDir ? chapterDir + "/" : "") + "chapter-" + i + ".xhtml"; }
+    let doc;
+    const templateBody = templateText ? chapterBodyParts(templateText) : null;
+    if (templateBody) {
+      let prefix = templateText.slice(0, templateBody.start);
+      const suffix = templateText.slice(templateBody.end);
+      // 复制 head 和 body 的 class/style 等属性，但去掉重复的 body id
+      prefix = prefix.replace(/(<body\b[^>]*?)\s+id=(["'])[^"']*\2/i, "$1");
+      prefix = replaceHeadTitle(prefix, cleanTitle);
+      doc = prefix + "\n<h1>" + xmlEscape(cleanTitle) + "</h1>\n<p></p>\n" + suffix;
+    } else {
+      doc = '<?xml version="1.0" encoding="utf-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml">\n<head><title>' + xmlEscape(cleanTitle) + '</title></head>\n<body>\n<h1>' + xmlEscape(cleanTitle) + '</h1>\n<p></p>\n</body>\n</html>\n';
+    }
     state.zip.file(rel, doc);
     markEntryEdited(rel, doc);
     if (!opfPath) {
