@@ -369,6 +369,10 @@ html[data-theme="light"] .dirty,html[data-theme="sakura"] .dirty{color:#a15c00;b
 .preview-menu button{display:block;width:100%;text-align:left;padding:7px 8px;border:0;border-radius:5px;background:transparent;color:var(--text);font-size:12px;cursor:pointer}
 .preview-menu button:hover{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
 
+/* ===== 重命名文件 ===== */
+.side-tools .side-btn{font-size:9.5px}
+#renameFileBtn:disabled{opacity:.35;cursor:default;color:var(--muted)}
+
 </style>
 </head><body>
 <header id="topbar">
@@ -407,7 +411,7 @@ html[data-theme="light"] .dirty,html[data-theme="sakura"] .dirty{color:#a15c00;b
 <div id="main">
   <aside id="sidebar">
     <div class="side-head"><span>EPUB 文件</span><span id="fileCount"></span></div>
-    <div class="side-tools"><button id="splitChapterBtn" class="side-btn" type="button" title="在光标处把当前章节拆成两章">拆分</button><button id="mergeChapterBtn" class="side-btn" type="button" title="把下一章合并到当前章节">合并</button><button id="newChapterBtn" class="side-btn" type="button" title="新建 XHTML 章节并写入 OPF/目录">＋章节</button></div>
+    <div class="side-tools"><button id="splitChapterBtn" class="side-btn" type="button" title="在光标处把当前章节拆成两章">拆分</button><button id="mergeChapterBtn" class="side-btn" type="button" title="把下一章合并到当前章节">合并</button><button id="newChapterBtn" class="side-btn" type="button" title="新建 XHTML 章节并写入 OPF/目录">＋章节</button><button id="renameFileBtn" class="side-btn" type="button" title="重命名当前文件 (F2)">重命名</button></div>
     <input id="filter" type="text" placeholder="筛选文件…" spellcheck="false">
     <div id="tree" class="tree"></div>
   </aside>
@@ -545,5 +549,5 @@ html[data-theme="light"] .dirty,html[data-theme="sakura"] .dirty{color:#a15c00;b
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.29"></script>
+<script src="app.js?v=1.0.30"></script>
 </body></html>

@@ -1946,6 +1946,63 @@
   }
 
   // ---------- 新建 / 删除文件 ----------
+  function headerOnlyRename() { renameCurrentFile().catch((e) => status(e.message, true)); }
+  async function renameCurrentFile() {
+    const oldRel = state.current;
+    if (!oldRel || !state.zip) { status("先打开一个文件", true); return; }
+    if (oldRel === "mimetype" || /^META-INF\/container\.xml$/i.test(oldRel) || /\.opf$/i.test(oldRel)) {
+      status("EPUB 必需文件不能这样重命名：" + oldRel, true); return;
+    }
+    const oldName = baseName(oldRel);
+    const oldExt = extOf(oldRel);
+    const input = prompt("重命名文件（只改文件名，不改目录）", oldName);
+    if (input == null) return;
+    let newName = String(input).trim().replace(/\\/g, "/");
+    if (!newName || newName.includes("/") || newName === "." || newName === "..") { status("文件名不合法", true); return; }
+    if (!extOf(newName)) newName += oldExt;
+    if (extOf(newName) !== oldExt) { status("改名时不能修改扩展名：" + oldExt, true); return; }
+    if (newName === oldName) return;
+    const dir = dirOf(oldRel);
+    const newRel = (dir ? dir + "/" : "") + newName;
+    if (state.zip.file(newRel)) { status("目标文件已存在：" + newRel, true); return; }
+    if (!confirm("重命名 " + oldRel + " → " + newRel + "？\n会同步更新 OPF、目录/NCX 和正文引用。")) return;
+    const textMode = isTextFile(oldRel);
+    const oldEntry = state.zip.file(oldRel);
+    if (!oldEntry) { status("文件不存在：" + oldRel, true); return; }
+    const content = textMode ? await entryText(oldRel) : await oldEntry.async("uint8array");
+    state.zip.remove(oldRel);
+    state.zip.file(newRel, content);
+    state.deletions.add(oldRel);
+    state.dirty.delete(oldRel);
+    state.edits.delete(oldRel);
+    if (textMode) state.edits.set(newRel, content);
+    state.dirty.add(newRel);
+    const cached = state.blobCache.get(oldRel);
+    if (cached) { try { URL.revokeObjectURL(cached); } catch { } state.blobCache.delete(oldRel); }
+    const doc = state.cmDocs.get(oldRel);
+    if (doc) { state.cmDocs.delete(oldRel); state.cmDocs.set(newRel, doc); }
+    if (state.previewTarget === oldRel) state.previewTarget = newRel;
+    // 更新所有文本引用（OPF manifest、nav/NCX、正文 href/src、CSS url）
+    for (const file of listFiles().filter((f) => f !== newRel && isTextFile(f))) {
+      const before = await entryText(file);
+      if (!before) continue;
+      const oldHref = relativeHref(dirOf(file), oldRel);
+      const newHref = relativeHref(dirOf(file), newRel);
+      if (!oldHref || oldHref === newHref) continue;
+      let after = before;
+      // 先处理 ./ 前缀，再处理裸相对路径
+      after = after.split("./" + oldHref).join("./" + newHref);
+      after = after.split(oldHref).join(newHref);
+      if (after !== before) markEntryEdited(file, after);
+    }
+    state.current = newRel;
+    scheduleDraftSave();
+    scheduleAutoSave();
+    renderTree();
+    await openEntry(newRel);
+    status("已重命名 " + oldRel + " → " + newRel + "，保存后写入 EPUB");
+  }
+
   async function createChapter() {
     if (!state.zip) return;
     const count = listFiles().filter((f) => /\.(x?html?|htm)$/i.test(f)).length + 1;
@@ -2004,6 +2061,7 @@
     const isHtml = !!state.current && isHtmlFile(state.current);
     if ($("splitChapterBtn")) $("splitChapterBtn").disabled = !isHtml;
     if ($("mergeChapterBtn")) $("mergeChapterBtn").disabled = !isHtml;
+    if ($("renameFileBtn")) $("renameFileBtn").disabled = !state.current;
   }
   function chapterBodyParts(text) {
     const open = /<body\b[^>]*>/i.exec(text);
@@ -2357,6 +2415,7 @@
     $("newChapterBtn").addEventListener("click", () => createChapter().catch((e) => status(e.message, true)));
     $("splitChapterBtn").addEventListener("click", () => splitChapterAtCursor().catch((e) => status(e.message, true)));
     $("mergeChapterBtn").addEventListener("click", () => mergeNextChapter().catch((e) => status(e.message, true)));
+    $("renameFileBtn").addEventListener("click", () => renameCurrentFile().catch((e) => status(e.message, true)));
     $("sourceModeBtn").addEventListener("click", () => setEditorMode("source").catch((e) => status(e.message, true)));
     $("docModeBtn").addEventListener("click", () => setEditorMode("doc").catch((e) => status(e.message, true)));
     document.querySelector(".doc-toolbar").addEventListener("mousedown", (event) => {
@@ -2428,6 +2487,10 @@
       if (event.key === "Escape" && !$("assetsOverlay").hidden) { closeAssets(); return; }
       if (event.key === "Escape" && !$("metaOverlay").hidden) { closeMetadata(); return; }
       if (event.key === "Escape" && !$("globalFindOverlay").hidden) { closeGlobalFind(); return; }
+      if (event.key === "F2" && !event.ctrlKey && !event.metaKey) {
+        const tag = (event.target && event.target.tagName || "").toLowerCase();
+        if (!/input|textarea|select/.test(tag) || $("docEditor").contains(event.target)) { event.preventDefault(); headerOnlyRename(); return; }
+      }
       if (event.key === "Escape" && !$("outlineOverlay").hidden) { closeOutline(); return; }
       if (event.key === "Escape" && !$("validateOverlay").hidden) { closeValidation(); return; }
       if (state.previewMode === "paged" && event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
@@ -2742,7 +2805,7 @@
       extraKeys: {
         "Ctrl-/": toggleEpubComment, "Cmd-/": toggleEpubComment,
         "Shift-Alt-F": formatCurrentFile, "Ctrl-G": goToLine,
-        "Alt-Up": () => moveLine(-1), "Alt-Down": () => moveLine(1), "Shift-Alt-D": duplicateLine,
+        "Alt-Up": () => moveLine(-1), "Alt-Down": () => moveLine(1), "Shift-Alt-D": duplicateLine, "F2": headerOnlyRename,
       },
     });
     cm.on("cursorActivity", () => {
