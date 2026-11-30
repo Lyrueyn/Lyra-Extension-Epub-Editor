@@ -474,6 +474,10 @@
     for (const style of Array.from(doc.querySelectorAll("style"))) {
       style.textContent = await rewriteCss(style.textContent || "", baseDir);
     }
+    const guard = doc.createElement("style");
+    guard.id = "lyra-preview-guard";
+    guard.textContent = "html,body{max-width:100%;overflow-wrap:anywhere;word-break:break-word}img,svg,video,table,pre{max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}table{table-layout:fixed;width:100%}";
+    (doc.head || doc.documentElement).appendChild(guard);
     return (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : "<!doctype html>") + doc.documentElement.outerHTML;
   }
   // ---------- 分页预览：尽量贴近阅读器的整页排版 ----------
@@ -563,6 +567,9 @@
       #lyra-page-content a{color:${t.accent}}
       #lyra-page-content h1,#lyra-page-content h2,#lyra-page-content h3{color:${t.fg};line-height:1.35}
       #lyra-page-content p{margin:0 0 1em}
+      #lyra-page-content,#lyra-page-content *{overflow-wrap:anywhere!important;word-break:break-word!important;max-width:100%!important}
+      #lyra-page-content pre{white-space:pre-wrap!important;overflow-wrap:anywhere!important}
+      #lyra-page-content table{table-layout:fixed!important;width:100%!important}
     `;
   }
   function setupPagedPreview(doc) {

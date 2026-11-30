@@ -367,3 +367,8 @@ html[data-theme="light"] .dirty,html[data-theme="sakura"] .dirty{color:#a15c00;b
 /* ===== 重命名文件 ===== */
 .side-tools .side-btn{font-size:9.5px}
 #renameFileBtn:disabled{opacity:.35;cursor:default;color:var(--muted)}
+
+/* 长文本防溢出 */
+.doc-editor{overflow-wrap:anywhere;word-break:break-word}
+.doc-editor pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.doc-editor table{max-width:100%;table-layout:fixed}
