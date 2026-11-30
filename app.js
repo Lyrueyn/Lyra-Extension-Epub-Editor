@@ -1057,6 +1057,30 @@
           else if (manifest.get(idref).target && !virtualExists(manifest.get(idref).target)) add("error", "spine 章节文件不存在：" + manifest.get(idref).target, opfPath);
         }
       } catch (e) { add("error", "解析 OPF 失败：" + (e && e.message || e), opfPath); }
+      // EPUB2 NCX 目录结构
+      try {
+        const ncxPath = opfPath ? findNcxPath(opfText, dirOf(opfPath)) : "";
+        if (ncxPath) {
+          const ncxText = await entryText(ncxPath);
+          if (!ncxText) add("error", "NCX 目录文件不存在：" + ncxPath, ncxPath);
+          else {
+            const xmlErr = xmlParseError(ncxText);
+            if (xmlErr) add("error", "NCX XML 不合法：" + xmlErr, ncxPath);
+            else {
+              const ncx = ncxDoc(ncxText);
+              if (!ncx) add("error", "NCX 解析失败", ncxPath);
+              else {
+                if (!ncx.getElementsByTagName("navMap")[0]) add("warn", "NCX 没有 navMap", ncxPath);
+                for (const c of Array.from(ncx.getElementsByTagName("content"))) {
+                  const src = c.getAttribute("src") || "";
+                  const target = resolvePath(dirOf(ncxPath), src.split("#")[0]);
+                  if (target && !virtualExists(target)) add("warn", "NCX 目录项指向不存在的文件：" + target, ncxPath);
+                }
+              }
+            }
+          }
+        }
+      } catch { }
     }
     // XML/XHTML 合法性
     const files = listFiles();
@@ -1142,9 +1166,28 @@
       const badge = document.createElement("span"); badge.className = "validate-badge " + (x.level === "error" ? "error" : "warn"); badge.textContent = x.level === "error" ? "错误" : "警告";
       const msg = document.createElement("div"); msg.className = "msg";
       const txt = document.createElement("div"); txt.className = "validate-msg-text"; txt.textContent = x.msg; msg.appendChild(txt);
-      if (x.file) { const f = document.createElement("div"); f.className = "file"; f.textContent = x.file; msg.appendChild(f); }
+      if (x.file) {
+        const f = document.createElement("button"); f.type = "button"; f.className = "validate-file"; f.textContent = x.file; f.title = "在编辑器中打开";
+        f.addEventListener("click", () => openValidationIssue(x));
+        msg.appendChild(f);
+      }
       row.appendChild(badge); row.appendChild(msg); list.appendChild(row);
     }
+  }
+  async function openValidationIssue(issue) {
+    if (!issue || !issue.file || !state.zip.file(issue.file)) { status("文件不存在：" + (issue && issue.file || ""), true); return; }
+    const m = String(issue.msg || "").match(/(?:line|行)\s*(\d+)/i);
+    closeValidation();
+    try {
+      if (state.docMode) await setEditorMode("source");
+      await openEntry(issue.file);
+      if (m) {
+        const line = Math.max(0, Math.min(cm.lastLine(), parseInt(m[1], 10) - 1));
+        cm.setCursor({ line: line, ch: 0 });
+        cm.scrollIntoView({ line: line, ch: 0 }, 60);
+      }
+      status("已定位到 " + issue.file + (m ? " 第 " + m[1] + " 行" : ""));
+    } catch (e) { status("打开文件失败：" + (e && e.message ? e.message : e), true); }
   }
   function showValidation(issues, onSave) {
     state.validation = { issues, onSave, filter: "all" };
