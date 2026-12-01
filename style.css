@@ -386,3 +386,19 @@ body.focus-mode #sourcePane{border-right:0}
 body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 .doc-wordcount{margin-left:auto;color:var(--muted);font:10px/1 Consolas,monospace;background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:3px 8px;flex:0 0 auto}
 .doc-hint{margin-left:12px;flex:0 1 auto}
+
+/* ===== 书籍字体 ===== */
+.font-overlay{position:fixed;inset:0;z-index:310;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);backdrop-filter:blur(3px);padding:24px}
+.font-overlay[hidden]{display:none !important}
+.font-card{width:min(520px,100%);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+.font-head{display:flex;align-items:center;padding:13px 16px;border-bottom:1px solid var(--line);font-weight:600;font-size:13px}
+.font-book{margin-left:auto;color:var(--muted);font:10px/1 Consolas,monospace;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.font-body{padding:16px;display:flex;flex-direction:column;gap:12px}
+.font-label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:11px}
+.font-label select{height:32px;border:1px solid var(--border);border-radius:7px;background:var(--bg-deep);color:var(--text);padding:0 9px;font-size:12px;outline:none}
+.font-label select:focus{border-color:var(--accent)}
+.font-preview{padding:20px 22px;border:1px solid var(--line);border-radius:8px;background:#fbf7ef;color:#2d2922;font:17px/1.9 "Songti SC","SimSun",serif}
+.font-hint{color:var(--muted);font-size:11px;line-height:1.55}
+.font-actions{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--line);background:var(--bar)}
+.font-actions button{height:30px;padding:0 14px;border-radius:7px;font-size:12px}
+.font-actions .primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:var(--accent-ink);font-weight:600}

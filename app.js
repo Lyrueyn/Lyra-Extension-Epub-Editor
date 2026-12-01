@@ -2041,6 +2041,104 @@
     }
     await renderAssets();
   }
+  // ---------- 整书字体 ----------
+  function normalizeFontValue(v) { return String(v || "").toLowerCase().replace(/[\s"']+/g, ""); }
+  function escapeHtmlAttr(v) { return String(v || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;"); }
+  function setBodyFontStyle(text, fontFamily, clear) {
+    const m = /<body\b[^>]*>/i.exec(text);
+    if (!m) return text;
+    let tag = m[0];
+    const markerRe = /\sdata-lyra-font="([^"]*)"/i;
+    const origRe = /\sdata-lyra-font-orig="([^"]*)"/i;
+    const styleRe = /\sstyle=(["'])([\s\S]*?)\1/i;
+    const hadMarker = markerRe.test(tag);
+    let baseStyle = "";
+    const origMatch = tag.match(origRe);
+    if (hadMarker) {
+      try { baseStyle = origMatch ? decodeURIComponent(origMatch[1]) : ""; } catch { baseStyle = ""; }
+      tag = tag.replace(markerRe, "").replace(origRe, "").replace(styleRe, "");
+    } else {
+      const sm = tag.match(styleRe);
+      baseStyle = sm ? sm[2] : "";
+      tag = tag.replace(styleRe, "");
+    }
+    if (clear) {
+      if (!hadMarker) return text;
+      if (baseStyle.trim()) tag = tag.replace(/\s*\/?>$/, ' style="' + escapeHtmlAttr(baseStyle) + '"$&');
+    } else {
+      if (!fontFamily) return text;
+      const styleVal = (baseStyle.trim() ? baseStyle.trim().replace(/;?\s*$/, ";") + " " : "") + "font-family: " + fontFamily + " !important;";
+      tag = tag.replace(/\s*\/?>$/, ' style="' + escapeHtmlAttr(styleVal) + '" data-lyra-font="' + encodeURIComponent(fontFamily) + '" data-lyra-font-orig="' + encodeURIComponent(baseStyle) + '"$&');
+    }
+    return text.slice(0, m.index) + tag + text.slice(m.index + m[0].length);
+  }
+  async function fontTargetFiles() {
+    let targets = [];
+    try { const spine = await spineChapterFiles(); targets = spine.targets.filter((f) => f && state.zip.file(f) && isHtmlFile(f)); } catch { }
+    if (!targets.length) targets = listFiles().filter((f) => isHtmlFile(f) && !/(^|\/)nav\.x?html?$/i.test(f));
+    return Array.from(new Set(targets));
+  }
+  async function detectBookFontPreset() {
+    try {
+      const rel = (state.current && isHtmlFile(state.current)) ? state.current : ((await fontTargetFiles())[0] || "");
+      if (!rel) return "";
+      const text = await entryText(rel);
+      const tag = (/<body\b[^>]*>/i.exec(text) || [])[0] || "";
+      const marker = /\sdata-lyra-font="([^"]*)"/i.exec(tag);
+      if (!marker) return "";
+      const stored = (() => { try { return decodeURIComponent(marker[1]); } catch { return ""; } })();
+      if (stored && stored !== "1") {
+        const targetStored = normalizeFontValue(stored);
+        for (const opt of Array.from($("fontPreset").options)) if (opt.value && normalizeFontValue(opt.value) === targetStored) return opt.value;
+      }
+      const style = (/style=(?:"([^"]*)"|'([^']*)')/i.exec(tag) || []);
+      const fam = (/font-family\s*:\s*([^;]+)/i.exec(style[1] || style[2] || "") || [])[1] || "";
+      const target = normalizeFontValue(fam);
+      for (const opt of Array.from($("fontPreset").options)) {
+        if (opt.value && normalizeFontValue(opt.value) === target) return opt.value;
+      }
+    } catch { }
+    return "";
+  }
+  function updateFontPreview() {
+    const v = $("fontPreset").value;
+    $("fontPreview").style.fontFamily = v || "'Songti SC','SimSun',serif";
+  }
+  async function openFontPanel() {
+    if (!state.zip) return;
+    $("fontBook").textContent = state.name || "";
+    $("fontPreset").value = await detectBookFontPreset();
+    updateFontPreview();
+    $("fontOverlay").hidden = false;
+  }
+  function closeFontPanel() { $("fontOverlay").hidden = true; }
+  async function applyBookFont(fontFamily, clear) {
+    const files = await fontTargetFiles();
+    if (!files.length) { status("没有找到正文章节", true); return; }
+    let changed = 0;
+    for (const rel of files) {
+      const before = await entryText(rel);
+      if (!before) continue;
+      const after = setBodyFontStyle(before, fontFamily, clear);
+      if (after !== before) { markEntryEdited(rel, after); changed++; }
+    }
+    if (state.docMode && state.current) {
+      const currentText = await entryText(state.current);
+      const body = chapterBodyParts(currentText);
+      if (body) {
+        state.docBefore = currentText.slice(0, body.start);
+        state.docAfter = currentText.slice(body.end);
+      }
+    }
+    closeFontPanel();
+    if (changed) {
+      renderPreview(currentPreviewRel()).catch(() => { });
+      status((clear ? "已清除字体覆盖" : "已应用书籍字体") + "：" + changed + " 个章节，保存后写入 EPUB");
+    } else {
+      status(clear ? "没有需要清除的字体覆盖" : "字体没有变化");
+    }
+  }
+
   async function saveBook() {
     if (!state.zip) return;
     if (!state.dirty.size && !state.deletions.size) { status("没有需要保存的修改"); return; }
@@ -2542,6 +2640,11 @@
       if (state.docMode) { status("文档模式下不能格式化源码，请先切回源码", true); return; }
       formatCurrentFile();
     });
+    $("fontBtn").addEventListener("click", () => openFontPanel().catch((e) => status(e.message, true)));
+    $("fontPreset").addEventListener("change", updateFontPreview);
+    $("fontCancel").addEventListener("click", closeFontPanel);
+    $("fontApply").addEventListener("click", () => applyBookFont($("fontPreset").value, !$("fontPreset").value).catch((e) => status(e.message, true)));
+    $("fontClear").addEventListener("click", () => applyBookFont("", true).catch((e) => status(e.message, true)));
     try { applyTheme(localStorage.getItem("lyra.epubEditor.theme") || "lyra"); } catch { applyTheme("lyra"); }
     $("saveBtn").addEventListener("click", () => saveBook());
     if (EMBEDDED) {
@@ -2628,6 +2731,7 @@
     $("reloadBtn").addEventListener("click", () => { if (state.dirty.size && !confirm("有未保存修改，确定重新加载？")) return; loadFromHost(); });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !$("assetsOverlay").hidden) { closeAssets(); return; }
+      if (event.key === "Escape" && !$("fontOverlay").hidden) { closeFontPanel(); return; }
       if (event.key === "Escape" && !$("metaOverlay").hidden) { closeMetadata(); return; }
       if (event.key === "Escape" && !$("globalFindOverlay").hidden) { closeGlobalFind(); return; }
       if (event.key === "F2" && !event.ctrlKey && !event.metaKey) {

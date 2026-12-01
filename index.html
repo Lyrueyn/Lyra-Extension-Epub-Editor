@@ -392,6 +392,22 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 .doc-wordcount{margin-left:auto;color:var(--muted);font:10px/1 Consolas,monospace;background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:3px 8px;flex:0 0 auto}
 .doc-hint{margin-left:12px;flex:0 1 auto}
 
+/* ===== 书籍字体 ===== */
+.font-overlay{position:fixed;inset:0;z-index:310;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);backdrop-filter:blur(3px);padding:24px}
+.font-overlay[hidden]{display:none !important}
+.font-card{width:min(520px,100%);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+.font-head{display:flex;align-items:center;padding:13px 16px;border-bottom:1px solid var(--line);font-weight:600;font-size:13px}
+.font-book{margin-left:auto;color:var(--muted);font:10px/1 Consolas,monospace;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.font-body{padding:16px;display:flex;flex-direction:column;gap:12px}
+.font-label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:11px}
+.font-label select{height:32px;border:1px solid var(--border);border-radius:7px;background:var(--bg-deep);color:var(--text);padding:0 9px;font-size:12px;outline:none}
+.font-label select:focus{border-color:var(--accent)}
+.font-preview{padding:20px 22px;border:1px solid var(--line);border-radius:8px;background:#fbf7ef;color:#2d2922;font:17px/1.9 "Songti SC","SimSun",serif}
+.font-hint{color:var(--muted);font-size:11px;line-height:1.55}
+.font-actions{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--line);background:var(--bar)}
+.font-actions button{height:30px;padding:0 14px;border-radius:7px;font-size:12px}
+.font-actions .primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:var(--accent-ink);font-weight:600}
+
 </style>
 </head><body>
 <header id="topbar">
@@ -405,6 +421,7 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
   <button id="globalFindBtn" title="全书搜索与替换 (Ctrl+Shift+F)">全书</button>
   <button id="wrapBtn" title="软换行 (Alt+Z)">换行</button>
   <button id="formatBtn" title="格式化当前文件 (Shift+Alt+F)">格式化</button>
+  <button id="fontBtn" title="修改整本书正文的字体">字体</button>
   <button id="metaBtn" title="书籍元数据">信息</button>
   <button id="assetsBtn" title="图片与封面">资源</button>
   <span id="bookName" class="book-name">未打开 EPUB</span>
@@ -540,6 +557,27 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
     <div id="gfResults" class="gf-results"></div>
   </div>
 </div>
+<div id="fontOverlay" class="font-overlay" hidden>
+  <div class="font-card">
+    <div class="font-head"><span>书籍字体</span><span id="fontBook" class="font-book"></span></div>
+    <div class="font-body">
+      <label class="font-label">正文字体
+        <select id="fontPreset">
+          <option value="">跟随原书</option>
+          <option value="'Songti SC','SimSun','Noto Serif CJK SC',serif">宋体</option>
+          <option value="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">黑体</option>
+          <option value="'Kaiti SC','KaiTi','STKaiti',serif">楷体</option>
+          <option value="'FangSong','STFangsong','FangSong_GB2312',serif">仿宋</option>
+          <option value="Georgia,'Times New Roman',serif">西文衬线</option>
+          <option value="'Segoe UI',Arial,sans-serif">系统无衬线</option>
+        </select>
+      </label>
+      <div id="fontPreview" class="font-preview">璃鸢镜：春江潮水连海平，海上明月共潮生。<br>The quick brown fox jumps over the lazy dog. 0123456789</div>
+      <div class="font-hint">应用到所有正文章节；会覆盖章节原有的内联字体设置，可随时清除恢复。</div>
+    </div>
+    <div class="font-actions"><button id="fontClear" type="button">清除覆盖</button><button id="fontCancel" type="button">取消</button><button id="fontApply" type="button" class="primary">应用</button></div>
+  </div>
+</div>
 <div id="previewMenu" class="preview-menu" hidden>
   <div class="preview-menu-head">在编辑器中定位</div>
   <button type="button" data-jump-mode="source">跳到源码位置</button>
@@ -569,5 +607,5 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.35"></script>
+<script src="app.js?v=1.0.36"></script>
 </body></html>
