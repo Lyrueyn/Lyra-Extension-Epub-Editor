@@ -376,3 +376,13 @@ html[data-theme="light"] .dirty,html[data-theme="sakura"] .dirty{color:#a15c00;b
 /* 可点击的检查文件路径 */
 .validate-file{display:inline-block;margin-top:3px;padding:0;border:0;background:transparent;color:var(--muted);font:10px/1.5 Consolas,monospace;text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .validate-file:hover{color:var(--accent);text-decoration:underline}
+
+/* ===== 专注模式 / 字数 ===== */
+.focus-btn{margin-left:6px;height:22px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--muted);font-size:10px;cursor:pointer;flex:0 0 auto}
+.focus-btn:hover,#focusBtn.active{border-color:var(--accent);color:var(--accent);font-weight:600}
+body.focus-mode #sidebar,body.focus-mode #previewPane{display:none !important}
+body.focus-mode #main{grid-template-columns:minmax(0,1fr) !important}
+body.focus-mode #sourcePane{border-right:0}
+body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
+.doc-wordcount{margin-left:auto;color:var(--muted);font:10px/1 Consolas,monospace;background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:3px 8px;flex:0 0 auto}
+.doc-hint{margin-left:12px;flex:0 1 auto}

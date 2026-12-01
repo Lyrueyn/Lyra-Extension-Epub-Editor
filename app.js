@@ -19,7 +19,7 @@
     validation: null, wrap: true, autoSaveMs: 5000, autoSaveTimer: 0,
     cmDocs: new Map(), binaryDoc: null, readerPrefs: null, followReader: false,
     docMode: false, docChapter: "", docBefore: "", docAfter: "", docLoading: false, docLastText: "", docRange: null,
-    previewRel: "", previewReady: false,
+    previewRel: "", previewReady: false, focusMode: false,
   };
   let cm = null;
   const THEMES = ["lyra", "violet", "emerald", "sunset", "sakura", "light"];
@@ -2556,6 +2556,8 @@
     $("splitChapterBtn").addEventListener("click", () => splitChapterAtCursor().catch((e) => status(e.message, true)));
     $("mergeChapterBtn").addEventListener("click", () => mergeNextChapter().catch((e) => status(e.message, true)));
     $("renameFileBtn").addEventListener("click", () => renameCurrentFile().catch((e) => status(e.message, true)));
+    $("focusBtn").addEventListener("click", () => applyFocusMode(!state.focusMode));
+    try { applyFocusMode(localStorage.getItem("lyra.epubEditor.focusMode") === "1"); } catch { applyFocusMode(false); }
     $("sourceModeBtn").addEventListener("click", () => setEditorMode("source").catch((e) => status(e.message, true)));
     $("docModeBtn").addEventListener("click", () => setEditorMode("doc").catch((e) => status(e.message, true)));
     document.querySelector(".doc-toolbar").addEventListener("mousedown", (event) => {
@@ -2568,6 +2570,7 @@
       if (btn.dataset.docCmd) { try { document.execCommand(btn.dataset.docCmd, false, null); } catch { } }
       else if (btn.dataset.docBlock) { try { document.execCommand("formatBlock", false, "<" + btn.dataset.docBlock + ">"); } catch { } }
       flushDocEditor(false);
+      updateDocWordCount();
     });
     $("docEditor").addEventListener("input", () => {
       if (state.docLoading) return;
@@ -2636,6 +2639,7 @@
       if (state.previewMode === "paged" && event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
         event.preventDefault(); turnPreviewPage(event.key === "ArrowLeft" ? -1 : 1); return;
       }
+      if (event.key === "F9") { event.preventDefault(); applyFocusMode(!state.focusMode); return; }
       if (event.altKey && event.key.toLowerCase() === "z") { event.preventDefault(); applyWrap(!state.wrap); return; }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "m") { event.preventDefault(); openMetadata().catch((e) => status(e.message, true)); return; }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "i") { event.preventDefault(); openAssets().catch((e) => status(e.message, true)); return; }
@@ -2848,6 +2852,21 @@
       }
     }
   }
+  function applyFocusMode(on) {
+    state.focusMode = !!on;
+    document.body.classList.toggle("focus-mode", state.focusMode);
+    const btn = $("focusBtn");
+    if (btn) btn.classList.toggle("active", state.focusMode);
+    try { localStorage.setItem("lyra.epubEditor.focusMode", state.focusMode ? "1" : "0"); } catch { }
+    setTimeout(() => { try { if (cm) cm.refresh(); } catch { } }, 60);
+  }
+  function updateDocWordCount() {
+    const el = $("docWordCount");
+    if (!el) return;
+    if (!state.docMode) { el.textContent = "0 字"; return; }
+    const text = ($("docEditor").innerText || "").replace(/\s+/g, "");
+    el.textContent = text.length.toLocaleString("zh-CN") + " 字";
+  }
   function updateModeButtons() {
     if (!$("docModeBtn")) return;
     const canDoc = !!state.current && state.currentMode === "text" && isHtmlFile(state.current);
@@ -2886,6 +2905,7 @@
       try { editor.focus(); document.execCommand("defaultParagraphSeparator", false, "p"); } catch { }
       $("cursorInfo").textContent = "文档模式";
       updateModeButtons();
+      updateDocWordCount();
       schedulePreviewSync();
     } finally { state.docLoading = false; }
   }
@@ -2915,6 +2935,7 @@
     }
     state.docLastText = text;
     markEntryEdited(state.docChapter, text, { sync: !!syncSource });
+    updateDocWordCount();
     schedulePreviewRefresh();
   }
   function exitDocMode() {
