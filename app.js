@@ -477,7 +477,7 @@
     }
     const guard = doc.createElement("style");
     guard.id = "lyra-preview-guard";
-    guard.textContent = "html,body{max-width:100%;overflow-wrap:anywhere;word-break:break-word}body{font-family:" + EDITOR_DEFAULT_FONT + " !important}img,svg,video,table,pre{max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}table{table-layout:fixed;width:100%}";
+    guard.textContent = "html,body{max-width:100%;overflow-wrap:anywhere;word-break:break-word}html{font-family:" + EDITOR_DEFAULT_FONT + "}img,svg,video,table,pre{max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}table{table-layout:fixed;width:100%}";
     (doc.head || doc.documentElement).appendChild(guard);
     return (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : "<!doctype html>") + doc.documentElement.outerHTML;
   }
@@ -560,7 +560,8 @@
     let st = doc.getElementById("lyra-page-style");
     if (!st) { st = doc.createElement("style"); st.id = "lyra-page-style"; (doc.head || doc.documentElement).appendChild(st); }
     st.textContent = `
-      html,body{height:100%!important;margin:0!important;padding:0!important;overflow:hidden!important;background:${t.outer}!important;font-family:${EDITOR_DEFAULT_FONT}!important}
+      html,body{height:100%!important;margin:0!important;padding:0!important;overflow:hidden!important;background:${t.outer}!important}
+      html{font-family:${EDITOR_DEFAULT_FONT}}
       #lyra-page-shell{position:fixed!important;inset:0!important;display:flex!important;align-items:center!important;justify-content:center!important;background:${t.outer}!important;padding:24px;box-sizing:border-box}
       #lyra-page{position:relative;width:min(${ps.width}px,100%);height:100%;background:${t.page};color:${t.fg};border-radius:10px;box-shadow:0 24px 60px rgba(0,0,0,.35);box-sizing:border-box;padding:34px 42px;overflow:hidden}
       #lyra-page-content{color:${t.fg};column-fill:auto;overflow:visible;font-size:${ps.font}px;line-height:${ps.line};transition:transform .18s ease}
