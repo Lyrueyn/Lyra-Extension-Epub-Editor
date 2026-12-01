@@ -2112,16 +2112,44 @@
     $("fontOverlay").hidden = false;
   }
   function closeFontPanel() { $("fontOverlay").hidden = true; }
+  async function applyBookFontMeta(fontFamily, clear) {
+    const opfPath = await findOpfPath();
+    if (!opfPath) return false;
+    const opfText = await entryText(opfPath);
+    const doc = new DOMParser().parseFromString(opfText, "application/xml");
+    if (doc.getElementsByTagName("parsererror").length) return false;
+    const metadata = doc.getElementsByTagName("metadata")[0];
+    if (!metadata) return false;
+    const ns = doc.documentElement.namespaceURI || "http://www.idpf.org/2007/opf";
+    let meta = null;
+    for (const m of Array.from(metadata.getElementsByTagName("meta"))) {
+      if ((m.getAttribute("name") || "") === "lyra-font-family") { meta = m; break; }
+    }
+    let changed = false;
+    if (clear) {
+      if (meta) { meta.parentNode.removeChild(meta); changed = true; }
+    } else if (fontFamily) {
+      if (!meta) { meta = doc.createElementNS(ns, "meta"); meta.setAttribute("name", "lyra-font-family"); metadata.appendChild(meta); }
+      if (meta.getAttribute("content") !== fontFamily) { meta.setAttribute("content", fontFamily); changed = true; }
+    }
+    if (!changed) return false;
+    let next = new XMLSerializer().serializeToString(doc);
+    if (/^<\?xml/i.test(opfText) && !/^<\?xml/i.test(next)) next = '<?xml version="1.0" encoding="utf-8"?>\n' + next;
+    markEntryEdited(opfPath, next);
+    return true;
+  }
   async function applyBookFont(fontFamily, clear) {
     const files = await fontTargetFiles();
     if (!files.length) { status("没有找到正文章节", true); return; }
-    let changed = 0;
+    let chapterChanged = 0;
     for (const rel of files) {
       const before = await entryText(rel);
       if (!before) continue;
       const after = setBodyFontStyle(before, fontFamily, clear);
-      if (after !== before) { markEntryEdited(rel, after); changed++; }
+      if (after !== before) { markEntryEdited(rel, after); chapterChanged++; }
     }
+    const metaChanged = await applyBookFontMeta(fontFamily, clear);
+    const changed = chapterChanged + (metaChanged ? 1 : 0);
     if (state.docMode && state.current) {
       const currentText = await entryText(state.current);
       const body = chapterBodyParts(currentText);
@@ -2133,7 +2161,7 @@
     closeFontPanel();
     if (changed) {
       renderPreview(currentPreviewRel()).catch(() => { });
-      status((clear ? "已清除字体覆盖" : "已应用书籍字体") + "：" + changed + " 个章节，保存后写入 EPUB");
+      status((clear ? "已清除字体覆盖" : "已应用书籍字体") + "：" + chapterChanged + " 个章节" + (metaChanged ? "，并更新字体元数据" : "") + "，保存后写入 EPUB");
     } else {
       status(clear ? "没有需要清除的字体覆盖" : "字体没有变化");
     }
