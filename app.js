@@ -19,7 +19,7 @@
     validation: null, wrap: true, autoSaveMs: 5000, autoSaveTimer: 0,
     cmDocs: new Map(), binaryDoc: null, readerPrefs: null, followReader: false,
     docMode: false, docChapter: "", docBefore: "", docAfter: "", docLoading: false, docLastText: "", docRange: null,
-    previewRel: "", previewReady: false, focusMode: false,
+    previewRel: "", previewReady: false, focusMode: false, bookCssFont: "",
   };
   let cm = null;
   const THEMES = ["lyra", "violet", "emerald", "sunset", "sakura", "light"];
@@ -986,6 +986,7 @@
     $("saveBtn").disabled = false;
     setEmpty(false);
     renderTree();
+    try { await loadBookFontsForEditor(); } catch { }
     let restoredDraft = false;
     try { restoredDraft = await restoreDraftIfAny(); } catch { }
     const files = listFiles();
@@ -2074,6 +2075,46 @@
     }
     return text.slice(0, m.index) + tag + text.slice(m.index + m[0].length);
   }
+  function cssBodyFont(text) {
+    const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+    let m;
+    while ((m = ruleRe.exec(text))) {
+      const selector = m[1].trim();
+      if (!/(?:^|,)\s*(?:html|body|:root)\s*(?:,|$)/i.test(selector)) continue;
+      const decl = /font-family\s*:\s*([^;}]+)/i.exec(m[2]);
+      if (decl) return decl[1].replace(/!important/i, "").trim();
+    }
+    return "";
+  }
+  async function loadBookFontsForEditor() {
+    state.bookCssFont = "";
+    const old = document.getElementById("lyra-doc-book-fonts");
+    if (old) old.remove();
+    if (!state.zip) return;
+    try {
+      const cssFiles = listFiles().filter((f) => /\.css$/i.test(f));
+      const faces = [];
+      let family = "";
+      for (const file of cssFiles) {
+        const css = await entryText(file);
+        if (!css) continue;
+        const faceRe = /@font-face\s*\{[^}]*\}/gi;
+        let m;
+        while ((m = faceRe.exec(css))) {
+          if (!/font-family\s*:/i.test(m[0]) || !/src\s*:/i.test(m[0])) continue;
+          faces.push(await rewriteCss(m[0], dirOf(file)));
+        }
+        if (!family) family = cssBodyFont(css);
+      }
+      state.bookCssFont = family;
+      if (faces.length) {
+        const style = document.createElement("style");
+        style.id = "lyra-doc-book-fonts";
+        style.textContent = faces.join("\n").replace(/<\/style/gi, "<\\/style");
+        (document.head || document.documentElement).appendChild(style);
+      }
+    } catch { state.bookCssFont = ""; }
+  }
   async function fontTargetFiles() {
     let targets = [];
     try { const spine = await spineChapterFiles(); targets = spine.targets.filter((f) => f && state.zip.file(f) && isHtmlFile(f)); } catch { }
@@ -2104,7 +2145,7 @@
   }
   function updateFontPreview() {
     const v = $("fontPreset").value;
-    $("fontPreview").style.fontFamily = v || EDITOR_DEFAULT_FONT;
+    $("fontPreview").style.fontFamily = v || state.bookCssFont || EDITOR_DEFAULT_FONT;
   }
   async function openFontPanel() {
     if (!state.zip) return;
@@ -2160,7 +2201,7 @@
         state.docAfter = currentText.slice(body.end);
       }
     }
-    applyDocEditorFont(clear ? "" : fontFamily);
+    applyDocEditorFont(clear ? (state.bookCssFont || "") : fontFamily);
     closeFontPanel();
     if (changed) {
       renderPreview(currentPreviewRel()).catch(() => { });
@@ -3046,7 +3087,7 @@
       docClean(root);
       const editor = $("docEditor");
       editor.innerHTML = root.innerHTML;
-      applyDocEditorFont(bookFontFromText(text));
+      applyDocEditorFont(bookFontFromText(text) || state.bookCssFont || "");
       state.docLoading = false;
       try { editor.focus(); document.execCommand("defaultParagraphSeparator", false, "p"); } catch { }
       $("cursorInfo").textContent = "文档模式";
