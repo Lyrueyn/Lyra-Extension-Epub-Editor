@@ -422,3 +422,9 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 .doc-find-bar input[type=text]{min-width:0;flex:1 1 120px;width:auto}
 #docFindInput,#docReplaceInput{width:auto}
 .doc-find-bar button{flex:0 0 auto;white-space:nowrap}
+
+/* 导入字体 */
+.font-import-row{display:flex;align-items:center;gap:10px}
+.font-import-row button{height:28px;padding:0 12px;border-radius:7px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-size:11px;cursor:pointer}
+.font-import-row button:hover{border-color:var(--accent);color:var(--accent)}
+.font-import-info{color:var(--muted);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

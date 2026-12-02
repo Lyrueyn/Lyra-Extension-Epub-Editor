@@ -428,6 +428,12 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 #docFindInput,#docReplaceInput{width:auto}
 .doc-find-bar button{flex:0 0 auto;white-space:nowrap}
 
+/* 导入字体 */
+.font-import-row{display:flex;align-items:center;gap:10px}
+.font-import-row button{height:28px;padding:0 12px;border-radius:7px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-size:11px;cursor:pointer}
+.font-import-row button:hover{border-color:var(--accent);color:var(--accent)}
+.font-import-info{color:var(--muted);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
 </style>
 </head><body>
 <header id="topbar">
@@ -602,6 +608,7 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
           <option value="'Segoe UI',Arial,sans-serif">系统无衬线</option>
         </select>
       </label>
+      <div class="font-import-row"><button id="fontImportBtn" type="button">导入字体文件…</button><input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2,font/*" hidden><span id="fontImportInfo" class="font-import-info"></span></div>
       <div id="fontPreview" class="font-preview">璃鸢镜：春江潮水连海平，海上明月共潮生。<br>The quick brown fox jumps over the lazy dog. 0123456789</div>
       <div class="font-hint">应用到所有正文章节；清除覆盖后恢复原书字体，原书没有自带字体时使用编辑器默认。</div>
     </div>
@@ -637,5 +644,5 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.42"></script>
+<script src="app.js?v=1.0.43"></script>
 </body></html>

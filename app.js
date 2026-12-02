@@ -2121,6 +2121,113 @@
     if (!targets.length) targets = listFiles().filter((f) => isHtmlFile(f) && !/(^|\/)nav\.x?html?$/i.test(f));
     return Array.from(new Set(targets));
   }
+  function ensureFontOption(value, label) {
+    const sel = $("fontPreset");
+    for (const opt of Array.from(sel.options)) if (opt.value === value) return opt;
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = label || "自定义字体";
+    sel.appendChild(opt);
+    return opt;
+  }
+  function fontExtInfo(name) {
+    const ext = String(name || "").toLowerCase().match(/\.[a-z0-9]+$/);
+    const map = {
+      ".ttf": { media: "font/ttf", format: "truetype" },
+      ".otf": { media: "font/otf", format: "opentype" },
+      ".woff": { media: "font/woff", format: "woff" },
+      ".woff2": { media: "font/woff2", format: "woff2" },
+    };
+    return map[ext ? ext[0] : ""] || null;
+  }
+  async function ensureOpfManifestItem(opfText, href, mediaType, prefix) {
+    const doc = new DOMParser().parseFromString(opfText, "application/xml");
+    if (doc.getElementsByTagName("parsererror").length) return opfText;
+    const manifest = doc.getElementsByTagName("manifest")[0];
+    if (!manifest) return opfText;
+    const wanted = normalizeFontValue(href).replace(/^\.\//, "");
+    for (const item of Array.from(manifest.getElementsByTagName("item"))) {
+      const h = normalizeFontValue(item.getAttribute("href") || "").replace(/^\.\//, "");
+      if (h === wanted) return opfText;
+    }
+    const ids = new Set(Array.from(manifest.getElementsByTagName("item")).map((x) => x.getAttribute("id") || ""));
+    let id = prefix; let n = 2;
+    while (ids.has(id)) id = prefix + "-" + n++;
+    const ns = doc.documentElement.namespaceURI || "http://www.idpf.org/2007/opf";
+    const item = doc.createElementNS(ns, "item");
+    item.setAttribute("id", id); item.setAttribute("href", href); item.setAttribute("media-type", mediaType);
+    manifest.appendChild(item);
+    let next = new XMLSerializer().serializeToString(doc);
+    if (/^<\?xml/i.test(opfText) && !/^<\?xml/i.test(next)) next = '<?xml version="1.0" encoding="utf-8"?>\n' + next;
+    return next;
+  }
+  async function ensureStylesheetLinked(cssRel) {
+    for (const rel of listFiles().filter((f) => isHtmlFile(f))) {
+      const text = await entryText(rel);
+      if (!text) continue;
+      const href = relativeHref(dirOf(rel), cssRel);
+      const esc = href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (new RegExp('href=["\']' + esc + '["\']', "i").test(text)) continue;
+      if (!/<\/head>/i.test(text)) continue;
+      const link = '<link rel="stylesheet" type="text/css" href="' + xmlEscape(href) + '"/>\n</head>';
+      markEntryEdited(rel, text.replace(/<\/head>/i, link));
+    }
+  }
+  async function importFontFile(file) {
+    if (!file) return;
+    const info = fontExtInfo(file.name);
+    if (!info) { status("只支持 .ttf / .otf / .woff / .woff2 字体", true); return; }
+    if (!state.zip) return;
+    const opfPath = await findOpfPath();
+    if (!opfPath) { status("没有找到 OPF，无法导入字体", true); return; }
+    const opfDir = dirOf(opfPath);
+    let base = String(file.name || "font").replace(/[\\/:*?"<>|]/g, "_");
+    let fontRel = (opfDir ? opfDir + "/" : "") + "fonts/" + base;
+    let n = 2;
+    while (state.zip.file(fontRel)) {
+      const dot = base.lastIndexOf(".");
+      fontRel = (opfDir ? opfDir + "/" : "") + "fonts/" + (dot > 0 ? base.slice(0, dot) + "-" + n + base.slice(dot) : base + "-" + n);
+      n++;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    state.zip.file(fontRel, bytes);
+    state.dirty.add(fontRel);
+    let opfText = await entryText(opfPath);
+    opfText = await ensureOpfManifestItem(opfText, relativeHref(opfDir, fontRel), info.media, "font-lyra");
+    markEntryEdited(opfPath, opfText);
+    // 选择已有 CSS，找不到就创建一份
+    let cssFiles = listFiles().filter((f) => /\.css$/i.test(f));
+    let cssRel = cssFiles[0] || "";
+    if (!cssRel) {
+      cssRel = (opfDir ? opfDir + "/" : "") + "lyra-fonts.css";
+      let c = 2;
+      while (state.zip.file(cssRel)) { cssRel = (opfDir ? opfDir + "/" : "") + "lyra-fonts-" + c++ + ".css"; }
+      state.zip.file(cssRel, "/* Lyra custom font */\n");
+      state.dirty.add(cssRel);
+      const cssHref = relativeHref(opfDir, cssRel);
+      opfText = await entryText(opfPath);
+      opfText = await ensureOpfManifestItem(opfText, cssHref, "text/css", "lyra-fonts");
+      markEntryEdited(opfPath, opfText);
+    }
+    // 确保 CSS 在 manifest 且被章节引用
+    const cssHref = relativeHref(opfDir, cssRel);
+    opfText = await entryText(opfPath);
+    opfText = await ensureOpfManifestItem(opfText, cssHref, "text/css", "lyra-fonts");
+    markEntryEdited(opfPath, opfText);
+    await ensureStylesheetLinked(cssRel);
+    const fontHref = relativeHref(dirOf(cssRel), fontRel);
+    const face = '@font-face{font-family:"LyraUserFont";src:url("' + fontHref.replace(/"/g, '\\"') + '") format("' + info.format + '");}\n';
+    const cssText = await entryText(cssRel);
+    markEntryEdited(cssRel, cssText + (cssText.endsWith("\n") ? "" : "\n") + face);
+    try { await loadBookFontsForEditor(); } catch { }
+    const value = '"LyraUserFont",serif';
+    ensureFontOption(value, "自定义：" + base);
+    $("fontPreset").value = value;
+    updateFontPreview();
+    $("fontImportInfo").textContent = fontRel + " · " + Math.round(bytes.length / 1024) + " KB";
+    await applyBookFont(value, false);
+    status("已导入字体 " + base + " 并应用到书籍，保存后写入 EPUB");
+  }
   async function detectBookFontPreset() {
     try {
       const rel = (state.current && isHtmlFile(state.current)) ? state.current : ((await fontTargetFiles())[0] || "");
@@ -2133,6 +2240,8 @@
       if (stored && stored !== "1") {
         const targetStored = normalizeFontValue(stored);
         for (const opt of Array.from($("fontPreset").options)) if (opt.value && normalizeFontValue(opt.value) === targetStored) return opt.value;
+        ensureFontOption(stored, /LyraUserFont/i.test(stored) ? "自定义导入字体" : "自定义字体");
+        return stored;
       }
       const style = (/style=(?:"([^"]*)"|'([^']*)')/i.exec(tag) || []);
       const fam = (/font-family\s*:\s*([^;]+)/i.exec(style[1] || style[2] || "") || [])[1] || "";
@@ -2714,6 +2823,12 @@
     });
     $("fontBtn").addEventListener("click", () => openFontPanel().catch((e) => status(e.message, true)));
     $("fontPreset").addEventListener("change", updateFontPreview);
+    $("fontImportBtn").addEventListener("click", () => $("fontFile").click());
+    $("fontFile").addEventListener("change", () => {
+      const file = $("fontFile").files && $("fontFile").files[0];
+      if (file) importFontFile(file).catch((e) => status("导入字体失败：" + (e && e.message ? e.message : e), true));
+      $("fontFile").value = "";
+    });
     $("fontCancel").addEventListener("click", closeFontPanel);
     $("fontApply").addEventListener("click", () => applyBookFont($("fontPreset").value, !$("fontPreset").value).catch((e) => status(e.message, true)));
     $("fontClear").addEventListener("click", () => applyBookFont("", true).catch((e) => status(e.message, true)));
