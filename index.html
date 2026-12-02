@@ -408,6 +408,26 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 .font-actions button{height:30px;padding:0 14px;border-radius:7px;font-size:12px}
 .font-actions .primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:var(--accent-ink);font-weight:600}
 
+/* ===== 文档模式查找替换 ===== */
+.doc-find-bar{flex:0 0 36px;display:flex;align-items:center;gap:6px;padding:0 12px;background:var(--bar);border-bottom:1px solid var(--line);overflow:hidden}
+.doc-find-bar[hidden]{display:none !important}
+.doc-find-bar input[type=text]{height:26px;border:1px solid var(--border);border-radius:6px;background:var(--bg-deep);color:var(--text);padding:0 8px;font:11.5px Consolas,monospace;outline:none}
+#docFindInput{width:180px}#docReplaceInput{width:160px}
+.doc-find-bar input[type=text]:focus{border-color:var(--accent)}
+#docFindCount{color:var(--muted);font:10px/1 Consolas,monospace;min-width:42px;text-align:center}
+.doc-find-bar button{height:26px;padding:0 8px;border-radius:6px;font-size:11px}
+.doc-find-bar .doc-find-close{margin-left:auto;color:var(--muted);background:transparent;border-color:transparent;font-size:15px}
+
+/* 文档工具栏/查找栏防挤压 */
+.doc-toolbar{overflow-x:auto;overflow-y:hidden}
+.doc-toolbar button{flex:0 0 auto;white-space:nowrap}
+.doc-hint{display:none}
+.doc-wordcount{flex:0 0 auto}
+.doc-find-bar{flex-wrap:nowrap;overflow:hidden}
+.doc-find-bar input[type=text]{min-width:0;flex:1 1 120px;width:auto}
+#docFindInput,#docReplaceInput{width:auto}
+.doc-find-bar button{flex:0 0 auto;white-space:nowrap}
+
 </style>
 </head><body>
 <header id="topbar">
@@ -465,6 +485,16 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
     </div>
     <textarea id="code"></textarea>
     <div id="docPane" class="doc-pane" hidden>
+      <div id="docFindBar" class="doc-find-bar" hidden>
+        <input id="docFindInput" type="text" placeholder="在文档中查找…" spellcheck="false">
+        <span id="docFindCount">0/0</span>
+        <button id="docFindPrev" type="button" title="上一个">↑</button>
+        <button id="docFindNext" type="button" title="下一个">↓</button>
+        <input id="docReplaceInput" type="text" placeholder="替换为…" spellcheck="false">
+        <button id="docReplaceOne" type="button">替换</button>
+        <button id="docReplaceAll" type="button">全部</button>
+        <button id="docFindClose" type="button" class="doc-find-close" title="关闭 (Esc)">×</button>
+      </div>
       <div class="doc-toolbar">
         <button type="button" data-doc-cmd="bold" title="加粗 (Ctrl+B)"><b>B</b></button>
         <button type="button" data-doc-cmd="italic" title="斜体 (Ctrl+I)"><i>I</i></button>
@@ -607,5 +637,5 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.41"></script>
+<script src="app.js?v=1.0.42"></script>
 </body></html>

@@ -2755,8 +2755,22 @@
       const a = event.target.closest && event.target.closest("a");
       if (a) event.preventDefault();
     });
+    $("docFindClose").addEventListener("click", closeDocFind);
+    $("docFindNext").addEventListener("click", () => docFindStep(1));
+    $("docFindPrev").addEventListener("click", () => docFindStep(-1));
+    $("docReplaceOne").addEventListener("click", replaceDocCurrent);
+    $("docReplaceAll").addEventListener("click", replaceDocAll);
+    $("docFindInput").addEventListener("input", () => refreshDocFind(true));
+    $("docFindInput").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); docFindStep(event.shiftKey ? -1 : 1); }
+      else if (event.key === "Escape") { event.preventDefault(); closeDocFind(); }
+    });
+    $("docReplaceInput").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); replaceDocCurrent(); }
+      else if (event.key === "Escape") { event.preventDefault(); closeDocFind(); }
+    });
     $("findBtn").addEventListener("click", () => {
-      if (state.docMode) { setEditorMode("source").then(() => openFind()).catch((e) => status(e.message, true)); return; }
+      if (state.docMode) { openDocFind(); return; }
       openFind();
     });
     $("validateBtn").addEventListener("click", () => runValidationManual().catch((e) => status(e.message, true)));
@@ -2797,12 +2811,13 @@
       if (event.key === "Enter") { event.preventDefault(); replaceOne(); }
     });
     document.addEventListener("keydown", (event) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); openFind(); }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); if (state.docMode) openDocFind(); else openFind(); }
       if (event.key === "Escape" && !$("findBar").hidden) closeFind();
     });
     $("reloadBtn").addEventListener("click", () => { if (state.dirty.size && !confirm("有未保存修改，确定重新加载？")) return; loadFromHost(); });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !$("assetsOverlay").hidden) { closeAssets(); return; }
+      if (event.key === "Escape" && !$("docFindBar").hidden) { closeDocFind(); return; }
       if (event.key === "Escape" && !$("fontOverlay").hidden) { closeFontPanel(); return; }
       if (event.key === "Escape" && !$("metaOverlay").hidden) { closeMetadata(); return; }
       if (event.key === "Escape" && !$("globalFindOverlay").hidden) { closeGlobalFind(); return; }
@@ -3128,7 +3143,7 @@
   function exitDocMode() {
     if (!state.docMode) return;
     state.docMode = false;
-    try { $("sourcePane").classList.remove("doc-mode"); $("docPane").hidden = true; } catch { }
+    try { $("sourcePane").classList.remove("doc-mode"); $("docPane").hidden = true; $("docFindBar").hidden = true; } catch { }
     updateModeButtons();
     if (cm) { try { cm.refresh(); } catch { } }
   }
@@ -3149,6 +3164,127 @@
       exitDocMode();
       $("cursorInfo").textContent = "Ln " + (cm.getCursor().line + 1) + ", Col " + (cm.getCursor().ch + 1);
       status("已切换回源码模式");
+    }
+  }
+
+  // ---------- 文档模式查找 / 替换 ----------
+  let docFindMatches = [];
+  let docFindIndex = -1;
+  function docFindTextNodes() {
+    const out = [];
+    const root = $("docEditor");
+    if (!root) return out;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (p && /^(SCRIPT|STYLE)$/i.test(p.tagName)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    let node;
+    while ((node = walker.nextNode())) if (node.nodeValue) out.push(node);
+    return out;
+  }
+  function collectDocFindMatches() {
+    const q = $("docFindInput").value;
+    const out = [];
+    docFindIndex = -1;
+    if (!q) return out;
+    const lower = q.toLowerCase();
+    for (const node of docFindTextNodes()) {
+      const text = node.nodeValue || "";
+      const low = text.toLowerCase();
+      let idx = 0;
+      while ((idx = low.indexOf(lower, idx)) >= 0) {
+        out.push({ node, start: idx, end: idx + q.length });
+        idx += Math.max(1, q.length);
+      }
+    }
+    return out;
+  }
+  function updateDocFindCount() {
+    const el = $("docFindCount");
+    if (!el) return;
+    el.textContent = docFindMatches.length ? (docFindIndex + 1) + "/" + docFindMatches.length : "0/0";
+  }
+  function selectDocFindMatch(index) {
+    if (!docFindMatches.length) { updateDocFindCount(); return; }
+    docFindIndex = (index + docFindMatches.length) % docFindMatches.length;
+    const m = docFindMatches[docFindIndex];
+    try {
+      const range = document.createRange();
+      range.setStart(m.node, m.start);
+      range.setEnd(m.node, m.end);
+      const sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(range);
+      const el = m.node.parentElement;
+      if (el) el.scrollIntoView({ block: "center" });
+    } catch { }
+    updateDocFindCount();
+  }
+  function refreshDocFind(selectFirst) {
+    docFindMatches = collectDocFindMatches();
+    if (!docFindMatches.length) { docFindIndex = -1; updateDocFindCount(); return; }
+    if (selectFirst) selectDocFindMatch(0);
+    else { docFindIndex = Math.min(docFindIndex, docFindMatches.length - 1); if (docFindIndex < 0) docFindIndex = 0; updateDocFindCount(); }
+  }
+  function openDocFind() {
+    if (!state.docMode) return;
+    $("docFindBar").hidden = false;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) {
+      const text = sel.toString();
+      if (text && text.length < 160) $("docFindInput").value = text;
+    }
+    $("docFindInput").focus(); $("docFindInput").select();
+    refreshDocFind(true);
+  }
+  function closeDocFind() {
+    $("docFindBar").hidden = true;
+    docFindMatches = []; docFindIndex = -1; updateDocFindCount();
+    try { $("docEditor").focus(); } catch { }
+  }
+  function docFindStep(delta) {
+    if (!docFindMatches.length) refreshDocFind(true);
+    else selectDocFindMatch(docFindIndex + delta);
+  }
+  function replaceDocCurrent() {
+    if (!docFindMatches.length) { refreshDocFind(true); return; }
+    if (docFindIndex < 0) docFindIndex = 0;
+    const m = docFindMatches[docFindIndex];
+    const replacement = $("docReplaceInput").value;
+    try {
+      const text = m.node.nodeValue || "";
+      m.node.nodeValue = text.slice(0, m.start) + replacement + text.slice(m.end);
+      flushDocEditor(false);
+      refreshDocFind(true);
+    } catch { }
+  }
+  function replaceDocAll() {
+    const q = $("docFindInput").value;
+    if (!q) return;
+    const replacement = $("docReplaceInput").value;
+    const lower = q.toLowerCase();
+    let count = 0;
+    for (const node of docFindTextNodes()) {
+      const text = node.nodeValue || "";
+      const low = text.toLowerCase();
+      if (low.indexOf(lower) < 0) continue;
+      let out = "", last = 0, idx = 0;
+      while ((idx = low.indexOf(lower, last)) >= 0) {
+        out += text.slice(last, idx) + replacement;
+        last = idx + q.length;
+        count++;
+      }
+      out += text.slice(last);
+      node.nodeValue = out;
+    }
+    if (count) {
+      flushDocEditor(false);
+      refreshDocFind(true);
+      status("文档中已替换 " + count + " 处");
+    } else {
+      updateDocFindCount();
     }
   }
 
