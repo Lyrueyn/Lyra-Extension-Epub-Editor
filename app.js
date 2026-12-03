@@ -3792,23 +3792,22 @@
     const walk = (parentId, depth) => {
       for (const n of (byParent.get(parentId) || []).slice().sort(outlineCompare)) {
         const status = n.status || "idea";
-        const linked = n.linkPath ? baseName(n.linkPath) : "";
-        let linkText = linked ? "↗ " + escapeHtml(linked) : "";
+        const linkIcon = n.linkPath ? '<span class="wt-linked" title="已关联：' + escapeHtml(n.linkPath) + '">↗</span>' : "";
+        let meta = "";
         if (n.type === "volume") {
           const chapters = (state.writer.outline.nodes || []).filter((x) => x.parentId === n.id && x.type === "chapter");
-          const cnt = chapters.length;
           const links = new Set(chapters.map((x) => x.linkPath).filter(Boolean));
           let total = 0;
           for (const p of links) total += writerChapterStats.get(p) || 0;
-          if (cnt) linkText += (linkText ? " · " : "") + cnt + " 章 · " + formatWriterCount(total) + " 字";
+          if (chapters.length) meta = chapters.length + " 章 · " + formatWriterCount(total) + " 字";
         } else if (n.linkPath) {
           const cnt = writerChapterStats.get(n.linkPath) || 0;
-          if (cnt) linkText += " · " + formatWriterCount(cnt) + " 字";
+          if (cnt) meta = formatWriterCount(cnt) + " 字";
         }
         parts.push('<div class="writer-tree-row' + (n.id === state.writerOutlineId ? " selected" : "") + '" data-id="' + escapeHtml(n.id) + '" style="padding-left:' + (7 + depth * 14) + 'px">' +
           '<span class="wt-type">' + escapeHtml(OUTLINE_TYPE_LABEL[n.type] || "章") + '</span>' +
           '<span class="wt-main"><span class="wt-title">' + escapeHtml(n.title || "未命名") + '</span>' +
-          (linkText ? '<span class="wt-link" title="关联章节：' + escapeHtml(n.linkPath || "") + '">' + linkText + '</span>' : "") +
+          (linkIcon || meta ? '<span class="wt-meta">' + linkIcon + (meta ? '<span>' + meta + '</span>' : "") + '</span>' : "") +
           '</span><span class="wt-dot ' + escapeHtml(status) + '"></span></div>');
         walk(n.id, depth + 1);
       }
