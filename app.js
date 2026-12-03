@@ -3928,13 +3928,33 @@
   function deleteOutlineNode() {
     const node = currentOutlineNode();
     if (!node) return;
+    if (node.type === "volume") {
+      const children = (state.writer.outline.nodes || []).filter((n) => n.parentId === node.id);
+      const keepIds = outlineDescendantIds(node.id);
+      keepIds.delete(node.id);
+      if (!confirm("删除卷「" + node.title + "」？\n卷内 " + keepIds.size + " 个节点会保留，只删除卷本身。")) return;
+      // 卷内自动生成章节转为普通章节，避免后续范围清理把它们删掉
+      for (const n of state.writer.outline.nodes) if (keepIds.has(n.id)) n.auto = false;
+      state.writer.outline.nodes = state.writer.outline.nodes.filter((n) => n.id !== node.id);
+      const parentId = node.parentId || "";
+      for (const ch of children) if (state.writer.outline.nodes.includes(ch)) ch.parentId = parentId;
+      for (const t of state.writer.timelines || []) {
+        for (const e of t.events || []) if (e.linkType === "outline" && e.linkId === node.id) { e.linkType = ""; e.linkId = ""; }
+      }
+      applyVolumeRanges();
+      state.writerOutlineId = children[0]?.id || outlineSiblings(node.parentId || "")[0]?.id || state.writer.outline.nodes[0]?.id || "";
+      scheduleWriterPersist();
+      renderOutlineTree();
+      renderOutlineForm();
+      status("已删除卷「" + node.title + "」，保留 " + keepIds.size + " 个节点");
+      return;
+    }
     const ids = outlineDescendantIds(node.id);
     if (!confirm("删除「" + node.title + "」" + (ids.size > 1 ? "及其 " + (ids.size - 1) + " 个子节点" : "") + "？")) return;
     state.writer.outline.nodes = state.writer.outline.nodes.filter((n) => !ids.has(n.id));
     const alive = new Set(state.writer.outline.nodes.map((n) => n.id));
     for (const n of state.writer.outline.nodes) if (n.parentId && !alive.has(n.parentId)) n.parentId = "";
     for (const t of state.writer.timelines || []) for (const e of t.events || []) if (e.linkType === "outline" && ids.has(e.linkId)) { e.linkType = ""; e.linkId = ""; }
-    if (node.type === "volume") applyVolumeRanges();
     state.writerOutlineId = outlineSiblings(node.parentId || "")[0]?.id || state.writer.outline.nodes[0]?.id || "";
     scheduleWriterPersist();
     renderOutlineTree();
