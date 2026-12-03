@@ -3417,10 +3417,27 @@
   let writerPersistTimer = 0;
   let writerChapterFiles = [];
   let writerInspectorKind = "";
-  function emptyWriter() { return { version: 1, outline: { nodes: [] }, timelines: [] }; }
   function newWriterId(prefix) { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
+  const KNOWN_UNIT_RATIOS = { "天": 1, "日": 1, "年": 365, "月": 30, "时": 1 / 24, "小时": 1 / 24, "刻": 1 / 12, "分钟": 1 / 1440, "秒": 1 / 86400 };
+  function emptyWriter() {
+    return {
+      version: 2,
+      baseUnit: "天",
+      units: [
+        { id: "u-base", name: "天", ratio: 1 },
+        { id: "u-year", name: "年", ratio: 365 },
+        { id: "u-month", name: "月", ratio: 30 },
+        { id: "u-hour", name: "时", ratio: 1 / 24 },
+        { id: "u-ke", name: "刻", ratio: 1 / 12 },
+      ],
+      outline: { nodes: [] },
+      timelines: [],
+    };
+  }
   function normalizeWriter(raw) {
     const out = emptyWriter();
+    out.units = [];
+    out.timelines = [];
     if (!raw || typeof raw !== "object") return out;
     const rawNodes = raw.outline && Array.isArray(raw.outline.nodes) ? raw.outline.nodes : (Array.isArray(raw.outline) ? raw.outline : []);
     const seen = new Set();
@@ -3431,31 +3448,64 @@
       seen.add(id);
       const type = OUTLINE_TYPE_LABEL[n.type] ? n.type : "chapter";
       out.outline.nodes.push({
-        id,
-        parentId: n.parentId ? String(n.parentId) : "",
-        type,
-        title: String(n.title || OUTLINE_TYPE_LABEL[type]),
-        summary: String(n.summary || ""),
+        id, parentId: n.parentId ? String(n.parentId) : "", type,
+        title: String(n.title || OUTLINE_TYPE_LABEL[type]), summary: String(n.summary || ""),
         status: OUTLINE_STATUS_LABEL[n.status] ? n.status : "idea",
-        linkPath: String(n.linkPath || ""),
-        linkFragment: String(n.linkFragment || ""),
+        linkPath: String(n.linkPath || ""), linkFragment: String(n.linkFragment || ""),
       });
     }
     const ids = new Set(out.outline.nodes.map((n) => n.id));
     for (const n of out.outline.nodes) if (n.parentId && !ids.has(n.parentId)) n.parentId = "";
+
     const rawTimelines = Array.isArray(raw.timelines) ? raw.timelines : [];
-    const timelineIds = new Set();
+    const baseRaw = rawTimelines.find((t) => t && t.base) || rawTimelines[0] || null;
+    const baseName = String((baseRaw && baseRaw.unit) || raw.baseUnit || "天").trim() || "天";
+    out.baseUnit = baseName;
+    const knownBase = KNOWN_UNIT_RATIOS[baseName] || 1;
+    let unitSeq = 1;
+    const addUnit = (name, ratio, preferredId) => {
+      name = String(name || "").trim();
+      if (!name) return null;
+      const existing = out.units.find((u) => u.name === name);
+      if (existing) {
+        if (name === baseName) existing.ratio = 1;
+        else if (Number.isFinite(Number(ratio)) && Number(ratio) > 0) existing.ratio = Number(ratio);
+        return existing;
+      }
+      const u = { id: preferredId || ("u-" + unitSeq++), name, ratio: name === baseName ? 1 : (Number.isFinite(Number(ratio)) && Number(ratio) > 0 ? Number(ratio) : (KNOWN_UNIT_RATIOS[name] || 1) / knownBase) };
+      out.units.push(u);
+      return u;
+    };
+    addUnit(baseName, 1, "u-base");
+    for (const name of ["天", "年", "月", "时", "刻"]) if (name !== baseName) addUnit(name, KNOWN_UNIT_RATIOS[name] / knownBase);
+    const rawUnits = Array.isArray(raw.units) ? raw.units : [];
+    for (const u of rawUnits) {
+      if (!u || typeof u !== "object") continue;
+      const name = String(u.name || "").trim();
+      if (!name || name === baseName) continue;
+      const ratio = Number(u.ratio);
+      if (Number.isFinite(ratio) && ratio > 0) addUnit(name, ratio, u.id ? String(u.id) : "");
+    }
+    // 保证基准单位排第一且比例固定为 1
+    out.units.sort((a, b) => (a.name === baseName ? -1 : b.name === baseName ? 1 : 0));
+    const baseUnit = out.units.find((u) => u.name === baseName);
+    if (baseUnit) baseUnit.ratio = 1;
+    const unitByName = new Map(out.units.map((u) => [u.name, u]));
+    let baseSet = false;
     for (const t of rawTimelines) {
       if (!t || typeof t !== "object") continue;
       let id = String(t.id || newWriterId("tl"));
-      if (timelineIds.has(id)) id = newWriterId("tl");
-      timelineIds.add(id);
+      if (out.timelines.some((x) => x.id === id)) id = newWriterId("tl");
+      let unitName = String(t.unit || baseName).trim() || baseName;
+      let unit = unitByName.get(unitName) || addUnit(unitName, KNOWN_UNIT_RATIOS[unitName] ? KNOWN_UNIT_RATIOS[unitName] / knownBase : 1);
+      const isBase = !baseSet && (!!t.base || (rawTimelines.indexOf(t) === 0 && !rawTimelines.some((x) => x && x.base)));
+      if (isBase) { baseSet = true; unitName = baseName; unit = baseUnit; }
       const timeline = {
-        id,
-        name: String(t.name || "时间线"),
-        unit: String(t.unit || "天"),
-        flow: Number.isFinite(Number(t.flow)) ? Number(t.flow) : 1,
-        base: !!t.base,
+        id, name: String(t.name || "时间线"),
+        unit: isBase ? baseName : unitName,
+        unitId: unit ? unit.id : "",
+        flow: isBase ? 1 : (Number.isFinite(Number(t.flow)) ? Number(t.flow) : 1),
+        base: isBase,
         color: /^#[0-9a-f]{6}$/i.test(String(t.color || "")) ? String(t.color) : TIMELINE_COLORS[out.timelines.length % TIMELINE_COLORS.length],
         description: String(t.description || t.desc || ""),
         events: [],
@@ -3467,18 +3517,26 @@
           id: String(e.id || newWriterId("ev")),
           time: Number.isFinite(Number(e.time)) ? Number(e.time) : 0,
           duration: Math.max(0, Number.isFinite(Number(e.duration)) ? Number(e.duration) : 0),
-          title: String(e.title || "事件"),
-          summary: String(e.summary || ""),
+          title: String(e.title || "事件"), summary: String(e.summary || ""),
           linkType: e.linkType === "outline" || e.linkType === "chapter" ? e.linkType : "",
-          linkId: String(e.linkId || ""),
-          linkPath: String(e.linkPath || ""),
+          linkId: String(e.linkId || ""), linkPath: String(e.linkPath || ""),
         });
       }
       out.timelines.push(timeline);
     }
-    if (out.timelines.length && !out.timelines.some((t) => t.base)) out.timelines[0].base = true;
-    for (const t of out.timelines) if (t.base) t.flow = 1;
+    if (out.timelines.length && !out.timelines.some((t) => t.base)) {
+      out.timelines[0].base = true;
+      out.timelines[0].flow = 1;
+      out.timelines[0].unitId = baseUnit ? baseUnit.id : "";
+      out.timelines[0].unit = baseName;
+    }
     return out;
+  }
+  function unitOfTimeline(t) {
+    if (!t) return { id: "", name: state.writer?.baseUnit || "时间", ratio: 1 };
+    return (state.writer?.units || []).find((u) => u.id === t.unitId) ||
+      (state.writer?.units || []).find((u) => u.name === t.unit) ||
+      { id: "", name: t.unit || state.writer?.baseUnit || "时间", ratio: 1 };
   }
   async function loadWriterData() {
     state.writer = emptyWriter();
@@ -3558,14 +3616,16 @@
   function showWriterInspector(kind) {
     const outline = $("writerOutlineForm");
     const timeline = $("writerTimelineForm");
+    const units = $("writerUnitsForm");
     const empty = $("writerInspectorEmpty");
-    if (!outline || !timeline || !empty) return;
+    if (!outline || !timeline || !units || !empty) return;
     if (writerInspectorKind !== kind) {
       writerInspectorKind = kind;
       try { $("writerInspector").scrollTop = 0; } catch { }
     }
     outline.hidden = kind !== "outline";
     timeline.hidden = kind !== "timeline";
+    units.hidden = kind !== "units";
     empty.hidden = !!kind;
   }
   function renderOutlineTree() {
@@ -3682,15 +3742,19 @@
     return Number.isFinite(flow) && flow > 0 ? flow : 1;
   }
   function timelineRefTime(t, localTime) {
-    return (Number(localTime) || 0) / timelineFlow(t);
+    const unit = unitOfTimeline(t);
+    return ((Number(localTime) || 0) * (Number(unit.ratio) || 1)) / timelineFlow(t);
   }
   function timelineFlowText(t) {
     const base = baseTimeline();
     if (!base) return "";
-    if (t.id === base.id) return "参考单位 · " + (t.unit || "时间");
-    const flow = formatTimelineNumber(timelineFlow(t));
-    if ((t.unit || "") === (base.unit || "")) return "流速 ×" + flow;
-    return "1 " + (base.unit || "单位") + " = " + flow + " " + (t.unit || "单位");
+    const baseName = state.writer?.baseUnit || base.unit || "时间";
+    const unit = unitOfTimeline(t);
+    if (t.id === base.id) return "基准单位 · " + baseName;
+    const parts = [];
+    if (unit.name !== baseName) parts.push("单位 " + unit.name + "（1 " + unit.name + " = " + formatTimelineNumber(unit.ratio) + " " + baseName + "）");
+    parts.push("流速 ×" + formatTimelineNumber(timelineFlow(t)));
+    return parts.join(" · ");
   }
   function renderTimelineList() {
     const list = $("writerTimelineList");
@@ -3714,7 +3778,8 @@
     const t = {
       id: newWriterId("tl"),
       name: "时间线 " + (idx + 1),
-      unit: "天",
+      unit: state.writer.baseUnit || "天",
+      unitId: baseUnitObject()?.id || "",
       flow: 1,
       base: idx === 0,
       color: TIMELINE_COLORS[idx % TIMELINE_COLORS.length],
@@ -3768,10 +3833,8 @@
     $("writerTimelineColor").value = t.color || "#66CCFF";
     $("writerTimelineBase").checked = !!t.base;
     $("writerTimelineDesc").value = t.description || "";
-    const base = baseTimeline();
-    $("writerFlowHint").textContent = t.base
-      ? "基准时间线：参考轴使用本线单位「" + (t.unit || "时间") + "」"
-      : "换算：1 参考" + (base?.unit || "单位") + " = " + formatTimelineNumber(timelineFlow(t)) + " " + (t.unit || "单位") + "（本线时间 ÷ 流速 = 参考时间）";
+    populateTimelineUnitSelect(t);
+    updateTimelineFlowHint();
     renderTimelineList();
     renderTimelineGraph();
     if (state.writerEventId) {
@@ -3813,7 +3876,7 @@
     const pct = (v) => Math.max(0, Math.min(100, ((v - min) / range) * 100));
     const ticks = [];
     for (let v = tickStart; v <= tickEnd + step * 0.5; v += step) ticks.push(v);
-    axis.innerHTML = '<div class="writer-axis-unit">参考轴 · ' + escapeHtml(base?.unit || "时间") + '</div><div class="writer-axis-track">' +
+    axis.innerHTML = '<div class="writer-axis-unit">参考轴 · ' + escapeHtml(state.writer?.baseUnit || base?.unit || "时间") + '</div><div class="writer-axis-track">' +
       ticks.map((v) => '<span class="writer-axis-tick" style="left:' + pct(v).toFixed(2) + '%">' + escapeHtml(formatTimelineNumber(v)) + '</span>').join("") + "</div>";
     const ordered = timelines.slice().sort((a, b) => (a.base === b.base ? 0 : a.base ? -1 : 1));
     graph.innerHTML = ordered.map((t) => {
@@ -3834,7 +3897,7 @@
     }).join("");
     if (hint) {
       const flowTexts = ordered.filter((t) => !t.base).map((t) => timelineFlowText(t)).filter(Boolean);
-      hint.textContent = "基准：" + (base?.name || "—") + "（" + (base?.unit || "时间") + "）" + (flowTexts.length ? " · " + flowTexts.join(" · ") : " · 其他时间线按流速换算对齐");
+      hint.textContent = "基准：" + (base?.name || "—") + "（" + (state.writer?.baseUnit || "时间") + "）" + (flowTexts.length ? " · " + flowTexts.join(" · ") : " · 其他时间线按单位与流速换算对齐");
     }
     graph.querySelectorAll(".writer-lane").forEach((lane) => lane.addEventListener("click", (event) => {
       if (event.target.closest && event.target.closest(".writer-lane-marker")) return;
@@ -3946,6 +4009,85 @@
     renderTimelineList();
     renderTimelineForm();
   }
+  function baseUnitObject() {
+    return (state.writer?.units || []).find((u) => u.name === (state.writer?.baseUnit || "")) || (state.writer?.units || [])[0] || null;
+  }
+  function unitById(id) { return (state.writer?.units || []).find((u) => u.id === id) || null; }
+  function unitUsed(id) { return (state.writer?.timelines || []).some((t) => t.unitId === id); }
+  function populateTimelineUnitSelect(t) {
+    const sel = $("writerTimelineUnit");
+    if (!sel) return;
+    const units = state.writer?.units || [];
+    sel.innerHTML = units.map((u) => '<option value="' + escapeHtml(u.id) + '">' + escapeHtml(u.name) + '</option>').join("");
+    sel.value = t?.unitId || baseUnitObject()?.id || "";
+    sel.disabled = !!t?.base;
+  }
+  function updateTimelineFlowHint() {
+    const t = currentTimeline();
+    if (!t) return;
+    const baseName = state.writer?.baseUnit || "参考单位";
+    const tu = unitOfTimeline(t);
+    $("writerFlowHint").textContent = t.base
+      ? "基准时间线：参考轴单位「" + baseName + "」"
+      : "单位：" + tu.name + "（1 " + tu.name + " = " + formatTimelineNumber(tu.ratio) + " " + baseName + "） · 流速 ×" + formatTimelineNumber(timelineFlow(t)) + " → 参考时间 = 本线时间 × 单位换算 ÷ 流速";
+  }
+  function renderUnitManager() {
+    const list = $("writerUnitList");
+    if (!list) return;
+    const base = baseUnitObject();
+    $("writerBaseUnitName").textContent = state.writer.baseUnit || base?.name || "天";
+    list.innerHTML = (state.writer.units || []).map((u) => {
+      const isBase = u.id === base?.id;
+      const used = unitUsed(u.id);
+      return '<div class="writer-unit-row' + (isBase ? " base" : "") + '">' +
+        '<span class="wu-name" title="' + escapeHtml(isBase ? "基准单位" : "1 " + u.name + " = " + formatTimelineNumber(u.ratio) + " " + (state.writer.baseUnit || "")) + '">' + escapeHtml(u.name) + '</span>' +
+        (isBase ? '<span class="wu-eq">基准单位</span>' : '<input type="number" step="any" min="0.000001" value="' + escapeHtml(String(u.ratio)) + '" data-ratio="' + escapeHtml(u.id) + '" title="1 ' + escapeHtml(u.name) + ' = ? ' + escapeHtml(state.writer.baseUnit || "基准单位") + '">') +
+        '<button type="button" data-del="' + escapeHtml(u.id) + '" ' + (isBase || used ? "disabled" : "") + ' title="' + (isBase ? "基准单位不能删除" : used ? "仍被时间线使用" : "删除单位") + '">删</button>' +
+        '</div>';
+    }).join("");
+    list.querySelectorAll("input[data-ratio]").forEach((input) => input.addEventListener("change", () => {
+      const unit = unitById(input.dataset.ratio);
+      if (!unit || unit.id === base?.id) return;
+      const ratio = Number(input.value);
+      if (!Number.isFinite(ratio) || ratio <= 0) { input.value = String(unit.ratio); status("单位比例必须大于 0", true); return; }
+      unit.ratio = ratio;
+      scheduleWriterPersist();
+      renderTimelineGraph();
+      updateTimelineFlowHint();
+    }));
+    list.querySelectorAll("button[data-del]").forEach((button) => button.addEventListener("click", () => {
+      const unit = unitById(button.dataset.del);
+      if (!unit || unit.id === base?.id || unitUsed(unit.id)) return;
+      state.writer.units = state.writer.units.filter((u) => u.id !== unit.id);
+      scheduleWriterPersist();
+      renderUnitManager();
+    }));
+  }
+  function openUnitsPanel() {
+    if (!state.writer) return;
+    showWriterInspector("units");
+    renderUnitManager();
+  }
+  function addWriterUnit() {
+    const name = $("writerUnitName").value.trim();
+    const ratio = Number($("writerUnitRatio").value);
+    if (!name) { status("先填写单位名", true); return; }
+    if (!Number.isFinite(ratio) || ratio <= 0) { status("换算比例必须大于 0", true); return; }
+    if (name === state.writer.baseUnit) { status("这个名称已经是基准单位", true); return; }
+    if ((state.writer.units || []).some((u) => u.name === name)) { status("单位已存在：" + name, true); return; }
+    state.writer.units.push({ id: newWriterId("u"), name, ratio });
+    scheduleWriterPersist();
+    $("writerUnitName").value = "";
+    $("writerUnitRatio").value = "";
+    renderUnitManager();
+    renderTimelineList();
+    if (currentTimeline()) populateTimelineUnitSelect(currentTimeline());
+  }
+  function returnFromUnits() {
+    if (currentTimeline()) { showWriterInspector("timeline"); renderTimelineForm(); }
+    else if (currentOutlineNode()) { showWriterInspector("outline"); renderOutlineForm(); }
+    else showWriterInspector("");
+  }
   function updateOutlineNode(patch) {
     const node = currentOutlineNode();
     if (!node) return;
@@ -3962,10 +4104,10 @@
     scheduleWriterPersist();
     renderTimelineList();
     renderTimelineGraph();
-    const base = baseTimeline();
+    const tu = unitOfTimeline(t);
     $("writerFlowHint").textContent = t.base
-      ? "基准时间线：参考轴使用本线单位「" + (t.unit || "时间") + "」"
-      : "换算：1 参考" + (base?.unit || "单位") + " = " + formatTimelineNumber(timelineFlow(t)) + " " + (t.unit || "单位") + "（本线时间 ÷ 流速 = 参考时间）";
+      ? "基准时间线：参考轴单位「" + (state.writer.baseUnit || tu.name) + "」"
+      : "单位：" + tu.name + "（1 " + tu.name + " = " + formatTimelineNumber(tu.ratio) + " " + (state.writer.baseUnit || "参考单位") + "） · 流速 ×" + formatTimelineNumber(timelineFlow(t)) + " → 参考时间 = 本线时间 × 单位换算 ÷ 流速";
   }
   function setBaseTimeline(on) {
     const t = currentTimeline();
@@ -3974,6 +4116,8 @@
       for (const x of state.writer.timelines) x.base = false;
       t.base = true;
       t.flow = 1;
+      t.unitId = baseUnitObject()?.id || "";
+      t.unit = state.writer.baseUnit || t.unit || "天";
     } else t.base = false;
     if (state.writer.timelines.length && !state.writer.timelines.some((x) => x.base)) state.writer.timelines[0].base = true;
     for (const x of state.writer.timelines) if (x.base) x.flow = 1;
@@ -4009,6 +4153,20 @@
     $("writerTimelineName").addEventListener("input", () => updateTimelineField("name", $("writerTimelineName").value));
     $("writerTimelineUnit").addEventListener("input", () => updateTimelineField("unit", $("writerTimelineUnit").value));
     $("writerTimelineFlow").addEventListener("input", () => updateTimelineField("flow", $("writerTimelineFlow").value));
+    $("writerTimelineUnit").addEventListener("change", () => {
+      const t = currentTimeline();
+      const u = unitById($("writerTimelineUnit").value);
+      if (!t || !u || t.base) return;
+      t.unitId = u.id;
+      t.unit = u.name;
+      scheduleWriterPersist();
+      renderTimelineList();
+      renderTimelineGraph();
+      updateTimelineFlowHint();
+    });
+    $("writerUnitsBtn").addEventListener("click", openUnitsPanel);
+    $("writerUnitAdd").addEventListener("click", addWriterUnit);
+    $("writerUnitsBack").addEventListener("click", returnFromUnits);
     $("writerTimelineColor").addEventListener("input", () => updateTimelineField("color", $("writerTimelineColor").value));
     $("writerTimelineDesc").addEventListener("input", () => updateTimelineField("description", $("writerTimelineDesc").value));
     $("writerAddEvent").addEventListener("click", addTimelineEvent);

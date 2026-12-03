@@ -562,6 +562,21 @@ body.focus-mode #writerDock{display:none !important}
 
 #writerBtn.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 
+/* 单位换算 */
+.writer-units-base{display:flex;align-items:baseline;gap:6px;color:var(--muted);font-size:10.5px;border-left:2px solid color-mix(in srgb,var(--accent) 40%,var(--line));padding-left:7px}
+.writer-units-base b{color:var(--accent);font-size:12px}
+.writer-unit-list{display:flex;flex-direction:column;gap:4px;max-height:190px;overflow:auto}
+.writer-unit-row{display:grid;grid-template-columns:minmax(44px,1fr) 80px auto;gap:5px;align-items:center;padding:4px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);font-size:10.5px}
+.writer-unit-row.base{border-color:color-mix(in srgb,var(--accent) 30%,var(--line))}
+.writer-unit-row .wu-name{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.writer-unit-row input{height:22px;border:1px solid var(--border);border-radius:4px;background:var(--bg-deep);color:var(--text);padding:0 5px;font:10px Consolas,monospace;min-width:0}
+.writer-unit-row button{height:22px;border:1px solid var(--line);border-radius:4px;background:transparent;color:#ff8a9c;font-size:10px;cursor:pointer}
+.writer-unit-row button:disabled{opacity:.35;cursor:default}
+.writer-unit-row .wu-eq{color:var(--muted);font:9px/1.2 Consolas,monospace;white-space:nowrap}
+.writer-unit-add{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:8px}
+.writer-unit-add button{align-self:flex-start;height:25px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);color:var(--text);font-size:10.5px;cursor:pointer}
+.writer-unit-add button:hover{border-color:var(--accent);color:var(--accent)}
+
 </style>
 </head><body>
 <header id="topbar">
@@ -700,6 +715,7 @@ body.focus-mode #writerDock{display:none !important}
       <div class="writer-graph-scroll"><div id="writerGraph" class="writer-graph"></div></div>
       <div class="writer-graph-foot">
         <span id="writerGraphHint" class="writer-graph-hint"></span>
+        <button id="writerUnitsBtn" type="button" title="管理单位与换算比例">单位换算</button>
         <button id="writerAddEvent" type="button">＋事件</button>
       </div>
     </section>
@@ -722,10 +738,23 @@ body.focus-mode #writerDock{display:none !important}
           <button id="writerOutlineDelete" type="button" class="danger">删除</button>
         </div>
       </div>
+      <div id="writerUnitsForm" class="writer-form" hidden>
+        <div class="writer-units-base">基准单位：<b id="writerBaseUnitName">天</b><span>所有单位比例都相对它</span></div>
+        <div id="writerUnitList" class="writer-unit-list"></div>
+        <div class="writer-unit-add">
+          <div class="writer-grid">
+            <label>新单位<input id="writerUnitName" type="text" spellcheck="false" placeholder="例如：季度"></label>
+            <label>1 单位 = ? 基准单位<input id="writerUnitRatio" type="number" step="any" min="0.000001" placeholder="例如 90"></label>
+          </div>
+          <button id="writerUnitAdd" type="button">添加单位</button>
+        </div>
+        <div class="writer-flow-hint">参考时间 = 本线时间 × 单位换算比例 ÷ 流速</div>
+        <div class="writer-actions"><button id="writerUnitsBack" type="button">返回时间线</button></div>
+      </div>
       <div id="writerTimelineForm" class="writer-form" hidden>
         <div class="writer-grid">
           <label>名称<input id="writerTimelineName" type="text" spellcheck="false"></label>
-          <label>时间单位<input id="writerTimelineUnit" type="text" spellcheck="false" placeholder="天 / 年 / 刻"></label>
+          <label>时间单位<select id="writerTimelineUnit"></select></label>
           <label>流速<input id="writerTimelineFlow" type="number" step="0.1" min="0"></label>
         </div>
         <div id="writerFlowHint" class="writer-flow-hint"></div>
@@ -845,5 +874,5 @@ body.focus-mode #writerDock{display:none !important}
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.45"></script>
+<script src="app.js?v=1.0.46"></script>
 </body></html>

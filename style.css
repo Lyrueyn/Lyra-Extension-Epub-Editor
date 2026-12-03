@@ -556,3 +556,18 @@ body.focus-mode #writerDock{display:none !important}
 .writer-flow-hint{color:var(--muted);font:9.5px/1.45 Consolas,monospace;border-left:2px solid color-mix(in srgb,var(--accent) 40%,var(--line));padding-left:7px;margin:1px 0 2px}
 
 #writerBtn.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+
+/* 单位换算 */
+.writer-units-base{display:flex;align-items:baseline;gap:6px;color:var(--muted);font-size:10.5px;border-left:2px solid color-mix(in srgb,var(--accent) 40%,var(--line));padding-left:7px}
+.writer-units-base b{color:var(--accent);font-size:12px}
+.writer-unit-list{display:flex;flex-direction:column;gap:4px;max-height:190px;overflow:auto}
+.writer-unit-row{display:grid;grid-template-columns:minmax(44px,1fr) 80px auto;gap:5px;align-items:center;padding:4px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);font-size:10.5px}
+.writer-unit-row.base{border-color:color-mix(in srgb,var(--accent) 30%,var(--line))}
+.writer-unit-row .wu-name{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.writer-unit-row input{height:22px;border:1px solid var(--border);border-radius:4px;background:var(--bg-deep);color:var(--text);padding:0 5px;font:10px Consolas,monospace;min-width:0}
+.writer-unit-row button{height:22px;border:1px solid var(--line);border-radius:4px;background:transparent;color:#ff8a9c;font-size:10px;cursor:pointer}
+.writer-unit-row button:disabled{opacity:.35;cursor:default}
+.writer-unit-row .wu-eq{color:var(--muted);font:9px/1.2 Consolas,monospace;white-space:nowrap}
+.writer-unit-add{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:8px}
+.writer-unit-add button{align-self:flex-start;height:25px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);color:var(--text);font-size:10.5px;cursor:pointer}
+.writer-unit-add button:hover{border-color:var(--accent);color:var(--accent)}
