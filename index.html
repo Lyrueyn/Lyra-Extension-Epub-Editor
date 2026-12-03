@@ -502,6 +502,66 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 
 .writer-form[hidden]{display:none !important}
 
+/* ===== 写作停靠面板（大纲 + 多时间线同屏） ===== */
+#main{grid-template-rows:minmax(0,1fr) auto}
+#sidebar{grid-column:1;grid-row:1 / span 2}
+#sourcePane{grid-column:2;grid-row:1}
+#previewPane{grid-column:3;grid-row:1}
+#writerDock{grid-column:2 / 4;grid-row:2}
+.writer-dock{height:350px;min-height:260px;display:flex;flex-direction:column;border-top:1px solid var(--line);background:var(--panel);overflow:hidden}
+.writer-dock[hidden]{display:none !important}
+.writer-dock-head{flex:0 0 38px;display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--bar)}
+.writer-dock-title{font-size:11px;font-weight:600;color:var(--accent);letter-spacing:.5px}
+.writer-dock-hint{color:var(--muted);font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.writer-dock-body{flex:1;min-height:0;display:grid;grid-template-columns:218px minmax(0,1fr) 280px}
+.writer-outline-col{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;padding:8px}
+.writer-graph-col{display:flex;flex-direction:column;min-width:0;min-height:0;padding:6px 10px 8px;border-right:1px solid var(--line)}
+.writer-inspector{min-height:0;overflow:auto;padding:10px 12px}
+.writer-timeline-bar{flex:0 0 30px;display:flex;align-items:center;gap:8px;min-width:0}
+.writer-timeline-chips{flex:1;min-width:0;display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;padding-bottom:1px}
+.writer-timeline-bar>button{flex:0 0 auto;height:23px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font-size:10.5px;cursor:pointer}
+.writer-timeline-bar>button:hover{border-color:var(--accent);color:var(--accent)}
+.writer-chip{flex:0 0 auto;height:23px;display:flex;align-items:center;gap:5px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--muted);font-size:10.5px;cursor:pointer;white-space:nowrap}
+.writer-chip.selected{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 14%,transparent)}
+.writer-chip i{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+.writer-axis{flex:0 0 22px;display:grid;grid-template-columns:150px minmax(0,1fr);align-items:end;margin-top:1px}
+.writer-axis-track{position:relative;height:22px;border-bottom:1px solid var(--line)}
+.writer-axis-tick{position:absolute;bottom:3px;transform:translateX(-50%);font:9px/1 Consolas,monospace;color:var(--muted);white-space:nowrap}
+.writer-axis-unit{color:var(--muted);font-size:9px;padding-left:4px;padding-bottom:4px}
+.writer-graph-scroll{flex:1;min-height:0;overflow:auto}
+.writer-graph{display:flex;flex-direction:column;gap:3px;min-width:420px}
+.writer-lane{display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;height:42px;cursor:pointer;border-radius:4px}
+.writer-lane:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.writer-lane.selected{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.writer-lane-label{min-width:0;padding-right:8px;display:flex;flex-direction:column;gap:2px}
+.writer-lane-label b{font-size:11px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.writer-lane-label small{font:9px/1.2 Consolas,monospace;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.writer-lane-label .base-tag{color:var(--accent);font-size:9px;margin-left:4px}
+.writer-lane-track{position:relative;height:36px;border-bottom:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+.writer-lane-line{position:absolute;left:0;right:0;top:18px;height:2px;border-radius:2px;opacity:.8}
+.writer-lane-guide{position:absolute;top:0;bottom:0;width:1px;background:color-mix(in srgb,var(--line) 55%,transparent);pointer-events:none}
+.writer-lane-marker{position:absolute;top:7px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;max-width:116px;padding:0 2px}
+.writer-lane-marker i{width:9px;height:9px;border-radius:50%;border:2px solid var(--panel);box-shadow:0 0 0 1px currentColor}
+.writer-lane-marker span{font:8.5px/1.15 Consolas,monospace;color:var(--muted);max-width:116px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.writer-lane-marker.selected span{color:var(--accent)}
+.writer-lane-marker.selected i{width:11px;height:11px;box-shadow:0 0 0 2px var(--accent)}
+.writer-graph-empty{padding:24px;text-align:center;color:var(--muted);font-size:11px}
+.writer-graph-foot{flex:0 0 28px;display:flex;align-items:center;gap:8px;border-top:1px solid var(--line)}
+.writer-graph-hint{flex:1;min-width:0;color:var(--muted);font:9.5px/1.3 Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.writer-graph-foot button{height:23px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font-size:10.5px;cursor:pointer}
+.writer-graph-foot button:hover{border-color:var(--accent);color:var(--accent)}
+#writerInspector .writer-grid{grid-template-columns:1fr 1fr;gap:8px}
+.writer-inspector .writer-actions{margin-top:2px}
+.writer-check{flex-direction:row !important;align-items:center;gap:6px !important;font-size:11px;color:var(--text) !important;padding-top:14px}
+.writer-check input{width:auto !important}
+.writer-inspector .writer-event-form{border-top:1px solid var(--line);padding-top:10px}
+body.focus-mode #writerDock{display:none !important}
+@media(max-width:1280px){.writer-dock-body{grid-template-columns:190px minmax(0,1fr) 235px}}
+
+.writer-flow-hint{color:var(--muted);font:9.5px/1.45 Consolas,monospace;border-left:2px solid color-mix(in srgb,var(--accent) 40%,var(--line));padding-left:7px;margin:1px 0 2px}
+
+#writerBtn.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+
 </style>
 </head><body>
 <header id="topbar">
@@ -619,6 +679,77 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
     </div>
     <iframe id="preview" sandbox="allow-scripts allow-same-origin"></iframe>
   </section>
+<section id="writerDock" class="writer-dock" hidden>
+  <div class="writer-dock-head">
+    <span class="writer-dock-title">写作</span>
+    <span id="writerBook" class="writer-book"></span>
+    <span class="writer-dock-hint">大纲与时间线同屏 · 时间线按流速换算到同一参考轴</span>
+    <button id="writerClose" type="button" class="writer-close">×</button>
+  </div>
+  <div class="writer-dock-body">
+    <aside class="writer-outline-col">
+      <div class="writer-side-head"><span>故事结构</span><button id="writerAddRoot" type="button">＋卷</button></div>
+      <div id="writerOutlineTree" class="writer-list"></div>
+    </aside>
+    <section class="writer-graph-col">
+      <div class="writer-timeline-bar">
+        <div id="writerTimelineList" class="writer-timeline-chips"></div>
+        <button id="writerAddTimeline" type="button" title="新建时间线">＋时间线</button>
+      </div>
+      <div id="writerAxis" class="writer-axis"></div>
+      <div class="writer-graph-scroll"><div id="writerGraph" class="writer-graph"></div></div>
+      <div class="writer-graph-foot">
+        <span id="writerGraphHint" class="writer-graph-hint"></span>
+        <button id="writerAddEvent" type="button">＋事件</button>
+      </div>
+    </section>
+    <aside id="writerInspector" class="writer-inspector">
+      <div id="writerInspectorEmpty" class="writer-empty">选择左侧大纲节点，或点时间线上的一条轨道 / 一个事件。</div>
+      <div id="writerOutlineForm" class="writer-form" hidden>
+        <label>标题<input id="writerOutlineTitle" type="text" spellcheck="false"></label>
+        <div class="writer-grid">
+          <label>类型<select id="writerOutlineType"><option value="volume">卷</option><option value="chapter">章</option><option value="scene">场景</option></select></label>
+          <label>状态<select id="writerOutlineStatus"><option value="idea">点子</option><option value="draft">草稿</option><option value="done">完成</option></select></label>
+        </div>
+        <label>关联章节<select id="writerOutlineLink"></select></label>
+        <label>摘要<textarea id="writerOutlineSummary" rows="5" spellcheck="false"></textarea></label>
+        <div class="writer-actions">
+          <button id="writerOutlineChild" type="button">＋子节点</button>
+          <button id="writerOutlineSibling" type="button">＋同级</button>
+          <button id="writerOutlineUp" type="button">↑</button>
+          <button id="writerOutlineDown" type="button">↓</button>
+          <button id="writerOutlineOpen" type="button">打开章节</button>
+          <button id="writerOutlineDelete" type="button" class="danger">删除</button>
+        </div>
+      </div>
+      <div id="writerTimelineForm" class="writer-form" hidden>
+        <div class="writer-grid">
+          <label>名称<input id="writerTimelineName" type="text" spellcheck="false"></label>
+          <label>时间单位<input id="writerTimelineUnit" type="text" spellcheck="false" placeholder="天 / 年 / 刻"></label>
+          <label>流速<input id="writerTimelineFlow" type="number" step="0.1" min="0"></label>
+        </div>
+        <div id="writerFlowHint" class="writer-flow-hint"></div>
+        <div class="writer-grid">
+          <label>颜色<input id="writerTimelineColor" type="color"></label>
+          <label class="writer-check"><input id="writerTimelineBase" type="checkbox"> 基准时间线</label>
+          <span></span>
+        </div>
+        <label>说明<textarea id="writerTimelineDesc" rows="2" spellcheck="false"></textarea></label>
+        <div class="writer-actions"><button id="writerDeleteTimeline" type="button" class="danger">删除时间线</button></div>
+        <div id="writerEventForm" class="writer-form writer-event-form" hidden>
+          <div class="writer-grid">
+            <label>时间<input id="writerEventTime" type="number" step="0.1"></label>
+            <label>持续<input id="writerEventDuration" type="number" step="0.1" min="0"></label>
+            <label>标题<input id="writerEventTitle" type="text" spellcheck="false"></label>
+          </div>
+          <label>摘要<textarea id="writerEventSummary" rows="2" spellcheck="false"></textarea></label>
+          <label>关联<select id="writerEventLink"></select></label>
+          <div class="writer-actions"><button id="writerEventSave" type="button" class="primary">保存事件</button><button id="writerEventCancel" type="button">取消</button><button id="writerEventDelete" type="button" class="danger">删除</button></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
 </div>
 <div id="empty" class="empty" hidden><div>把 EPUB 拖到这里，或从阅读器打开</div></div>
 <div id="assetsOverlay" class="assets-overlay" hidden>
@@ -662,72 +793,7 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
     <div id="gfResults" class="gf-results"></div>
   </div>
 </div>
-<div id="writerOverlay" class="writer-overlay" hidden>
-  <div class="writer-card">
-    <div class="writer-head">
-      <div class="writer-tabs"><button id="writerOutlineTab" type="button" class="active">大纲</button><button id="writerTimelineTab" type="button">时间线</button></div>
-      <span id="writerBook" class="writer-book"></span>
-      <button id="writerClose" type="button" class="writer-close">×</button>
-    </div>
-    <div class="writer-body">
-      <aside id="writerOutlineSide" class="writer-side">
-        <div class="writer-side-head"><span>故事结构</span><button id="writerAddRoot" type="button">＋卷</button></div>
-        <div id="writerOutlineTree" class="writer-list"></div>
-      </aside>
-      <section id="writerOutlineMain" class="writer-main">
-        <div id="writerOutlineEmpty" class="writer-empty">还没有大纲。点左上角「＋卷」开始。</div>
-        <div id="writerOutlineForm" class="writer-form" hidden>
-          <label>标题<input id="writerOutlineTitle" type="text" spellcheck="false"></label>
-          <div class="writer-grid">
-            <label>类型<select id="writerOutlineType"><option value="volume">卷</option><option value="chapter">章</option><option value="scene">场景</option></select></label>
-            <label>状态<select id="writerOutlineStatus"><option value="idea">点子</option><option value="draft">草稿</option><option value="done">完成</option></select></label>
-          </div>
-          <label>关联章节<select id="writerOutlineLink"></select></label>
-          <label>摘要<textarea id="writerOutlineSummary" rows="6" spellcheck="false"></textarea></label>
-          <div class="writer-actions">
-            <button id="writerOutlineChild" type="button">＋子节点</button>
-            <button id="writerOutlineSibling" type="button">＋同级</button>
-            <button id="writerOutlineUp" type="button">↑</button>
-            <button id="writerOutlineDown" type="button">↓</button>
-            <button id="writerOutlineOpen" type="button">打开章节</button>
-            <button id="writerOutlineDelete" type="button" class="danger">删除</button>
-          </div>
-        </div>
-      </section>
-      <aside id="writerTimelineSide" class="writer-side" hidden>
-        <div class="writer-side-head"><span>时间线</span><button id="writerAddTimeline" type="button">＋</button></div>
-        <div id="writerTimelineList" class="writer-list"></div>
-      </aside>
-      <section id="writerTimelineMain" class="writer-main" hidden>
-        <div id="writerTimelineEmpty" class="writer-empty">还没有时间线。点左上角「＋」新建一条。</div>
-        <div id="writerTimelineForm" class="writer-form" hidden>
-          <div class="writer-grid">
-            <label>名称<input id="writerTimelineName" type="text" spellcheck="false"></label>
-            <label>时间单位<input id="writerTimelineUnit" type="text" spellcheck="false" placeholder="天 / 年 / 月"></label>
-            <label>流速<input id="writerTimelineFlow" type="number" step="0.1" min="0"></label>
-            <label>颜色<input id="writerTimelineColor" type="color"></label>
-          </div>
-          <label>说明<textarea id="writerTimelineDesc" rows="2" spellcheck="false"></textarea></label>
-          <div class="writer-track-head"><span>事件分布</span><span id="writerTimelineHint"></span></div>
-          <div id="writerTimelineTrack" class="writer-track"></div>
-          <div class="writer-events-head"><span>事件</span><button id="writerAddEvent" type="button">＋事件</button></div>
-          <div id="writerEventList" class="writer-events"></div>
-          <div class="writer-actions"><button id="writerDeleteTimeline" type="button" class="danger">删除时间线</button></div>
-          <div id="writerEventForm" class="writer-form writer-event-form" hidden>
-            <div class="writer-grid">
-              <label>时间<input id="writerEventTime" type="number" step="0.1"></label>
-              <label>持续<input id="writerEventDuration" type="number" step="0.1" min="0"></label>
-              <label>标题<input id="writerEventTitle" type="text" spellcheck="false"></label>
-            </div>
-            <label>摘要<textarea id="writerEventSummary" rows="3" spellcheck="false"></textarea></label>
-            <label>关联<select id="writerEventLink"></select></label>
-            <div class="writer-actions"><button id="writerEventSave" type="button" class="primary">保存事件</button><button id="writerEventCancel" type="button">取消</button><button id="writerEventDelete" type="button" class="danger">删除</button></div>
-          </div>
-        </div>
-      </section>
-    </div>
-  </div>
-</div>
+
 <div id="fontOverlay" class="font-overlay" hidden>
   <div class="font-card">
     <div class="font-head"><span>书籍字体</span><span id="fontBook" class="font-book"></span></div>
@@ -779,5 +845,5 @@ body.focus-mode .doc-scroll{padding-left:32px;padding-right:32px}
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.44"></script>
+<script src="app.js?v=1.0.45"></script>
 </body></html>
