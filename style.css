@@ -591,3 +591,5 @@ body.focus-mode #writerDock{display:none !important}
 .wt-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .writer-tree-row .wt-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .writer-tree-row .wt-link{font:8.5px/1.2 Consolas,monospace;color:var(--accent);opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.writer-stats{margin-left:auto;color:var(--muted);font:9.5px/1 Consolas,monospace;white-space:nowrap;padding-right:4px}

@@ -2869,6 +2869,7 @@
     $("docEditor").addEventListener("input", () => {
       if (state.docLoading) return;
       flushDocEditor(false);
+      scheduleWriterStatsForCurrent();
     });
     $("docEditor").addEventListener("click", (event) => {
       const a = event.target.closest && event.target.closest("a");
@@ -3417,6 +3418,8 @@
   let writerPersistTimer = 0;
   let writerChapterFiles = [];
   let writerChapterRows = [];
+  let writerChapterStats = new Map();
+  let writerStatsTimer = 0;
   let writerInspectorKind = "";
   function newWriterId(prefix) { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
   const KNOWN_UNIT_RATIOS = { "天": 1, "日": 1, "年": 365, "月": 30, "时": 1 / 24, "小时": 1 / 24, "刻": 1 / 12, "分钟": 1 / 1440, "秒": 1 / 86400 };
@@ -3676,6 +3679,47 @@
     vol.linkPath = writerChapterRows[0].target;
     return true;
   }
+  function formatWriterCount(n) {
+    const v = Math.max(0, Math.round(Number(n) || 0));
+    return v.toLocaleString("zh-CN");
+  }
+  function countChapterChars(text) {
+    const body = chapterBodyParts(text || "");
+    if (!body) return 0;
+    const div = document.createElement("div");
+    div.innerHTML = text.slice(body.start, body.end);
+    return (div.textContent || "").replace(/\s+/g, "").length;
+  }
+  async function refreshWriterChapterStats() {
+    const map = new Map();
+    for (const row of writerChapterRows) {
+      const text = await entryText(row.target);
+      map.set(row.target, countChapterChars(text));
+    }
+    writerChapterStats = map;
+    updateWriterStatsHeader();
+  }
+  function updateWriterStatsHeader() {
+    const el = $("writerStats");
+    if (!el) return;
+    let total = 0;
+    for (const row of writerChapterRows) total += writerChapterStats.get(row.target) || 0;
+    el.textContent = writerChapterRows.length ? "全书 " + formatWriterCount(total) + " 字 · " + writerChapterRows.length + " 章" : "";
+  }
+  function currentChapterCharCount() {
+    if (state.docMode) return ($("docEditor").innerText || "").replace(/\s+/g, "").length;
+    return countChapterChars(cm ? cm.getValue() : "");
+  }
+  function scheduleWriterStatsForCurrent() {
+    if (!state.writer || $("writerDock").hidden || !state.current || !isHtmlFile(state.current)) return;
+    clearTimeout(writerStatsTimer);
+    writerStatsTimer = setTimeout(() => {
+      if (!state.writer || $("writerDock").hidden || !state.current) return;
+      writerChapterStats.set(state.current, currentChapterCharCount());
+      updateWriterStatsHeader();
+      renderOutlineTree();
+    }, 700);
+  }
   function fillWriterChapterSelect(select, selected) {
     if (!select) return;
     select.innerHTML = '<option value="">不关联</option>' + writerChapterFiles.map((f) => '<option value="' + escapeHtml(f) + '">' + escapeHtml(baseName(f)) + "</option>").join("");
@@ -3692,6 +3736,7 @@
     $("writerDock").hidden = false;
     $("writerBtn").classList.add("active");
     await refreshWriterChapterFiles();
+    await refreshWriterChapterStats();
     ensureFirstVolumeStart();
     applyVolumeRanges();
     if (!currentOutlineNode() && state.writer.outline.nodes.length) state.writerOutlineId = state.writer.outline.nodes[0].id;
@@ -3750,8 +3795,15 @@
         const linked = n.linkPath ? baseName(n.linkPath) : "";
         let linkText = linked ? "↗ " + escapeHtml(linked) : "";
         if (n.type === "volume") {
-          const cnt = (state.writer.outline.nodes || []).filter((x) => x.parentId === n.id && x.type === "chapter").length;
-          if (cnt) linkText += (linkText ? " · " : "") + cnt + " 章";
+          const chapters = (state.writer.outline.nodes || []).filter((x) => x.parentId === n.id && x.type === "chapter");
+          const cnt = chapters.length;
+          const links = new Set(chapters.map((x) => x.linkPath).filter(Boolean));
+          let total = 0;
+          for (const p of links) total += writerChapterStats.get(p) || 0;
+          if (cnt) linkText += (linkText ? " · " : "") + cnt + " 章 · " + formatWriterCount(total) + " 字";
+        } else if (n.linkPath) {
+          const cnt = writerChapterStats.get(n.linkPath) || 0;
+          if (cnt) linkText += " · " + formatWriterCount(cnt) + " 字";
         }
         parts.push('<div class="writer-tree-row' + (n.id === state.writerOutlineId ? " selected" : "") + '" data-id="' + escapeHtml(n.id) + '" style="padding-left:' + (7 + depth * 14) + 'px">' +
           '<span class="wt-type">' + escapeHtml(OUTLINE_TYPE_LABEL[n.type] || "章") + '</span>' +
@@ -4455,6 +4507,7 @@
       state.edits.set(state.current, cm.getValue());
       markDirty();
       schedulePreviewRefresh();
+      scheduleWriterStatsForCurrent();
     });
     cm.setSize("100%", "100%");
   }

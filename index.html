@@ -597,6 +597,8 @@ body.focus-mode #writerDock{display:none !important}
 .writer-tree-row .wt-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .writer-tree-row .wt-link{font:8.5px/1.2 Consolas,monospace;color:var(--accent);opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+.writer-stats{margin-left:auto;color:var(--muted);font:9.5px/1 Consolas,monospace;white-space:nowrap;padding-right:4px}
+
 </style>
 </head><body>
 <header id="topbar">
@@ -719,6 +721,7 @@ body.focus-mode #writerDock{display:none !important}
     <span class="writer-dock-title">写作</span>
     <span id="writerBook" class="writer-book"></span>
     <span class="writer-dock-hint">大纲与时间线同屏 · 时间线按流速换算到同一参考轴</span>
+    <span id="writerStats" class="writer-stats"></span>
     <button id="writerClose" type="button" class="writer-close">×</button>
   </div>
   <div class="writer-dock-body">
@@ -902,5 +905,5 @@ body.focus-mode #writerDock{display:none !important}
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.51"></script>
+<script src="app.js?v=1.0.52"></script>
 </body></html>
