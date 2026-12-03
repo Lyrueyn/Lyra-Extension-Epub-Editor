@@ -3632,7 +3632,14 @@
     const tree = $("writerOutlineTree");
     if (!tree) return;
     const nodes = state.writer.outline.nodes || [];
-    if (!nodes.length) { tree.innerHTML = '<div class="writer-empty" style="padding:26px 8px">还没有结构</div>'; return; }
+    if (!nodes.length) {
+      tree.innerHTML = '<div class="writer-outline-empty"><b>先搭一个故事结构</b><span>卷 → 章 → 场景。<br>也可以直接从现有 EPUB 章节生成。</span><button id="writerEmptyAddVolume" type="button" class="primary">＋ 新建第一卷</button><button id="writerEmptyImport" type="button">从现有章节生成</button></div>';
+      const add = $("writerEmptyAddVolume");
+      const imp = $("writerEmptyImport");
+      if (add) add.addEventListener("click", () => addOutlineSmart("volume"));
+      if (imp) imp.addEventListener("click", () => importOutlineChapters().catch((e) => status(e.message, true)));
+      return;
+    }
     const byParent = new Map();
     for (const n of nodes) {
       const key = n.parentId || "";
@@ -3666,12 +3673,92 @@
       return;
     }
     showWriterInspector("outline");
+    $("writerOutlineKindTitle").textContent = (OUTLINE_TYPE_LABEL[node.type] || "大纲") + "节点";
+    $("writerOutlineChild").textContent = node.type === "volume" ? "＋章" : "＋场景";
+    $("writerOutlineSibling").textContent = "＋同级" + (OUTLINE_TYPE_LABEL[node.type] || "");
     $("writerOutlineTitle").value = node.title || "";
     $("writerOutlineType").value = node.type || "chapter";
     $("writerOutlineStatus").value = node.status || "idea";
     $("writerOutlineSummary").value = node.summary || "";
     fillWriterChapterSelect($("writerOutlineLink"), node.linkPath || "");
     $("writerOutlineOpen").disabled = !node.linkPath;
+  }
+  function ensureOutlineVolume() {
+    const vol = (state.writer.outline.nodes || []).find((n) => n.type === "volume");
+    if (vol) return vol;
+    return addOutlineNode("", "volume", "第一卷");
+  }
+  function addOutlineSmart(type) {
+    const nodes = state.writer.outline.nodes || [];
+    const sel = currentOutlineNode();
+    if (type === "volume") { addOutlineNode("", "volume", "新卷"); return; }
+    if (!sel) {
+      const vol = ensureOutlineVolume();
+      if (type === "chapter") addOutlineNode(vol.id, "chapter", "新章");
+      else {
+        const ch = addOutlineNode(vol.id, "chapter", "新章");
+        addOutlineNode(ch.id, "scene", "新场景");
+      }
+      return;
+    }
+    if (type === "chapter") {
+      let parentId = "";
+      if (sel.type === "volume") parentId = sel.id;
+      else if (sel.type === "chapter") parentId = sel.parentId || "";
+      else {
+        const parent = nodes.find((n) => n.id === sel.parentId);
+        if (parent && parent.type === "chapter") parentId = parent.parentId || "";
+      }
+      if (!parentId) { const vol = ensureOutlineVolume(); parentId = vol.id; }
+      addOutlineNode(parentId, "chapter", "新章");
+      return;
+    }
+    // scene
+    if (sel.type === "chapter") { addOutlineNode(sel.id, "scene", "新场景"); return; }
+    if (sel.type === "scene") {
+      const parent = nodes.find((n) => n.id === sel.parentId);
+      if (parent && parent.type === "chapter") { addOutlineNode(parent.id, "scene", "新场景"); return; }
+    }
+    if (sel.type === "volume") {
+      const ch = addOutlineNode(sel.id, "chapter", "新章");
+      addOutlineNode(ch.id, "scene", "新场景");
+      return;
+    }
+    const vol = ensureOutlineVolume();
+    const ch = addOutlineNode(vol.id, "chapter", "新章");
+    addOutlineNode(ch.id, "scene", "新场景");
+  }
+  async function importOutlineChapters() {
+    let data;
+    try { data = await readOutlineData(); }
+    catch (e) { status("读取章节失败：" + (e.message || e), true); return; }
+    const rows = (data.rows || []).filter((r) => r.target && state.zip && state.zip.file(r.target) && isHtmlFile(r.target));
+    if (!rows.length) { status("没有找到可导入的正文章节", true); return; }
+    const nodes = state.writer.outline.nodes;
+    let volume = currentOutlineNode()?.type === "volume" ? currentOutlineNode() : nodes.find((n) => n.type === "volume");
+    if (!nodes.length) volume = addOutlineNode("", "volume", "正文");
+    else if (!volume) volume = addOutlineNode("", "volume", "导入章节");
+    const linked = new Set(nodes.filter((n) => n.type === "chapter" && n.linkPath).map((n) => n.linkPath));
+    let added = 0;
+    for (const row of rows) {
+      if (linked.has(row.target)) continue;
+      nodes.push({
+        id: newWriterId("n"), parentId: volume.id, type: "chapter",
+        title: row.title || baseName(row.target), summary: "", status: "idea",
+        linkPath: row.target, linkFragment: "",
+      });
+      linked.add(row.target);
+      added++;
+    }
+    if (added) {
+      state.writerOutlineId = volume.id;
+      scheduleWriterPersist();
+      renderOutlineTree();
+      await renderOutlineForm();
+      status("已从 EPUB 章节生成 " + added + " 个章节点");
+    } else {
+      status("现有大纲里已经包含这些章节");
+    }
   }
   function addOutlineNode(parentId, type, title) {
     const n = {
@@ -3683,6 +3770,7 @@
     scheduleWriterPersist();
     renderOutlineTree();
     renderOutlineForm();
+    return n;
   }
   function outlineChildType(parent) {
     if (!parent) return "volume";
@@ -4130,6 +4218,9 @@
     $("writerClose").addEventListener("click", () => { closeWriter().catch(() => { }); });
     $("writerTimelineBase").addEventListener("change", () => setBaseTimeline($("writerTimelineBase").checked));
     $("writerAddRoot").addEventListener("click", () => addOutlineNode("", "volume", "新卷"));
+    $("writerAddChapter").addEventListener("click", () => addOutlineSmart("chapter"));
+    $("writerAddScene").addEventListener("click", () => addOutlineSmart("scene"));
+    $("writerImportOutline").addEventListener("click", () => importOutlineChapters().catch((e) => status(e.message, true)));
     $("writerOutlineChild").addEventListener("click", () => {
       const node = currentOutlineNode();
       const type = outlineChildType(node);

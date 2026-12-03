@@ -571,3 +571,18 @@ body.focus-mode #writerDock{display:none !important}
 .writer-unit-add{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:8px}
 .writer-unit-add button{align-self:flex-start;height:25px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);color:var(--text);font-size:10.5px;cursor:pointer}
 .writer-unit-add button:hover{border-color:var(--accent);color:var(--accent)}
+
+/* 大纲上手引导 */
+.writer-outline-tools{display:flex;gap:4px;padding:0 0 7px;flex-wrap:wrap}
+.writer-outline-tools button{height:23px;padding:0 7px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);color:var(--text);font-size:10px;cursor:pointer}
+.writer-outline-tools button:hover{border-color:var(--accent);color:var(--accent)}
+.writer-outline-tools #writerImportOutline{margin-left:auto;color:var(--muted)}
+.writer-outline-note{padding:7px 2px 0;color:var(--muted);font-size:9.5px;line-height:1.45;border-top:1px solid var(--line);margin-top:5px}
+.writer-outline-empty{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px 6px;text-align:left}
+.writer-outline-empty b{font-size:11px;color:var(--text)}
+.writer-outline-empty span{font-size:9.5px;color:var(--muted);line-height:1.5}
+.writer-outline-empty button{height:26px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font-size:10.5px;cursor:pointer}
+.writer-outline-empty button:hover{border-color:var(--accent);color:var(--accent)}
+.writer-outline-empty button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.writer-form-title{font-size:11px;font-weight:600;color:var(--text)}
+.writer-help{color:var(--muted);font-size:9.5px;line-height:1.55;border-left:2px solid color-mix(in srgb,var(--accent) 35%,var(--line));padding-left:7px}
