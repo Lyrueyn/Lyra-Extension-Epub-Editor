@@ -479,7 +479,7 @@
     }
     const guard = doc.createElement("style");
     guard.id = "lyra-preview-guard";
-    guard.textContent = "html,body{max-width:100%;overflow-wrap:anywhere;word-break:break-word}html{font-family:" + EDITOR_DEFAULT_FONT + "}img,svg,video,table,pre{max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}table{table-layout:fixed;width:100%}";
+    guard.textContent = "html,body{max-width:100%;overflow:auto!important;overflow-wrap:anywhere;word-break:break-word}html{font-family:" + EDITOR_DEFAULT_FONT + "}img,svg,video,table,pre{max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}table{table-layout:fixed;width:100%}";
     (doc.head || doc.documentElement).appendChild(guard);
     return (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : "<!doctype html>") + doc.documentElement.outerHTML;
   }
@@ -626,6 +626,40 @@
       turnPreviewPage(event.clientX < doc.documentElement.clientWidth / 2 ? -1 : 1);
     }, true);
     }
+  }
+  let previewReflowTimer = 0;
+  function reflowPagedPreview() {
+    const p = state.paged;
+    if (!p || !p.doc) return;
+    const doc = p.doc;
+    const page = doc.getElementById("lyra-page");
+    const content = doc.getElementById("lyra-page-content");
+    if (!page || !content) return;
+    try {
+      const cs = doc.defaultView.getComputedStyle(page);
+      const padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
+      const padT = parseFloat(cs.paddingTop) || 0, padB = parseFloat(cs.paddingBottom) || 0;
+      const pageW = Math.max(120, page.clientWidth - padL - padR);
+      const pageH = Math.max(120, page.clientHeight - padT - padB);
+      const gap = p.gap || 84;
+      content.style.width = pageW + "px";
+      content.style.height = pageH + "px";
+      content.style.columnWidth = pageW + "px";
+      content.style.columnGap = gap + "px";
+      content.style.columnFill = "auto";
+      void content.offsetWidth;
+      p.pageW = pageW; p.pageH = pageH;
+      p.total = Math.max(1, Math.ceil((content.scrollWidth + gap) / (pageW + gap)));
+      goPreviewPage(Math.min(p.page, p.total - 1));
+      updatePreviewControls();
+    } catch { }
+  }
+  function schedulePreviewReflow(delay) {
+    clearTimeout(previewReflowTimer);
+    previewReflowTimer = setTimeout(() => {
+      previewReflowTimer = 0;
+      if (state.previewMode === "paged" && state.paged) reflowPagedPreview();
+    }, delay == null ? 120 : delay);
   }
   function goPreviewPage(n) {
     const p = state.paged; if (!p) return;
@@ -2964,7 +2998,7 @@
         try { window.parent.postMessage({ type: "epub-editor-close" }, "*"); } catch { }
       }
     });
-    window.addEventListener("resize", () => { if (state.previewMode === "paged") { clearTimeout(state.previewTimer); state.previewTimer = setTimeout(rerenderPreview, 220); } });
+    window.addEventListener("resize", () => { if (state.previewMode === "paged") schedulePreviewReflow(180); });
     window.addEventListener("beforeunload", (event) => { if (state.dirty.size) { event.preventDefault(); event.returnValue = ""; } });
     const empty = $("empty");
     const input = document.createElement("input"); input.type = "file"; input.accept = ".epub"; input.hidden = true;
@@ -3734,7 +3768,12 @@
     if (!$("writerDock").hidden) { closeWriter().catch(() => { }); return; }
     $("writerBook").textContent = state.name || "";
     $("writerDock").hidden = false;
+    try {
+      const saved = parseInt(localStorage.getItem("lyra.writerDockHeight") || "", 10);
+      if (saved >= 220 && saved <= Math.round(window.innerHeight * 0.72)) $("writerDock").style.height = saved + "px";
+    } catch { }
     $("writerBtn").classList.add("active");
+    schedulePreviewReflow(120);
     await refreshWriterChapterFiles();
     await refreshWriterChapterStats();
     ensureFirstVolumeStart();
@@ -3752,6 +3791,7 @@
     flushWriterPersist();
     $("writerDock").hidden = true;
     $("writerBtn").classList.remove("active");
+    schedulePreviewReflow(120);
     writerInspectorKind = "";
     state.writerEventId = "";
   }
@@ -4431,6 +4471,32 @@
     renderTimelineForm();
   }
   function bindWriterUI() {
+    let dockDrag = null;
+    const resize = $("writerResize");
+    if (resize) {
+      resize.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        dockDrag = { y: event.clientY, h: $("writerDock").offsetHeight };
+        try { resize.setPointerCapture(event.pointerId); } catch { }
+      });
+      document.addEventListener("pointermove", (event) => {
+        if (!dockDrag) return;
+        const h = Math.max(220, Math.min(Math.round(window.innerHeight * 0.72), dockDrag.h - (event.clientY - dockDrag.y)));
+        $("writerDock").style.height = h + "px";
+        schedulePreviewReflow(50);
+      });
+      document.addEventListener("pointerup", () => {
+        if (!dockDrag) return;
+        dockDrag = null;
+        try { localStorage.setItem("lyra.writerDockHeight", String($("writerDock").offsetHeight)); } catch { }
+        schedulePreviewReflow(100);
+      });
+      resize.addEventListener("dblclick", () => {
+        $("writerDock").style.height = "";
+        try { localStorage.removeItem("lyra.writerDockHeight"); } catch { }
+        schedulePreviewReflow(100);
+      });
+    }
     $("writerBtn").addEventListener("click", () => openWriter("outline").catch((e) => status(e.message, true)));
     $("writerClose").addEventListener("click", () => { closeWriter().catch(() => { }); });
     $("writerTimelineBase").addEventListener("change", () => setBaseTimeline($("writerTimelineBase").checked));
@@ -4509,6 +4575,11 @@
       scheduleWriterStatsForCurrent();
     });
     cm.setSize("100%", "100%");
+    if (window.ResizeObserver && $("preview")) {
+      try {
+        new ResizeObserver(() => schedulePreviewReflow(80)).observe($("preview"));
+      } catch { }
+    }
   }
   function boot() {
     parseReaderPrefsFromQuery();

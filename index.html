@@ -604,6 +604,10 @@ body.focus-mode #writerDock{display:none !important}
 .wt-meta>span:last-child{overflow:hidden;text-overflow:ellipsis}
 .writer-tree-row .wt-linked{color:var(--accent);font:9px/1 Consolas,monospace;opacity:.9;flex:0 0 auto}
 
+/* 写作面板高度拖拽 */
+.writer-resize{width:16px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;cursor:ns-resize;border-radius:4px;user-select:none;flex:0 0 auto}
+.writer-resize:hover{background:var(--panel-2);color:var(--accent)}
+
 </style>
 </head><body>
 <header id="topbar">
@@ -723,6 +727,7 @@ body.focus-mode #writerDock{display:none !important}
   </section>
 <section id="writerDock" class="writer-dock" hidden>
   <div class="writer-dock-head">
+    <span id="writerResize" class="writer-resize" title="拖动调整写作面板高度，双击复位">⇕</span>
     <span class="writer-dock-title">写作</span>
     <span id="writerBook" class="writer-book"></span>
     <span class="writer-dock-hint">大纲与时间线同屏 · 时间线按流速换算到同一参考轴</span>
@@ -910,5 +915,5 @@ body.focus-mode #writerDock{display:none !important}
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.53"></script>
+<script src="app.js?v=1.0.54"></script>
 </body></html>
