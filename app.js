@@ -3667,6 +3667,15 @@
     if (changed) scheduleWriterPersist();
     return changed;
   }
+  function ensureFirstVolumeStart() {
+    const nodes = state.writer?.outline.nodes || [];
+    if (!writerChapterRows.length) return false;
+    if (nodes.some((n) => n.type === "volume" && n.linkPath)) return false;
+    const vol = nodes.find((n) => n.type === "volume");
+    if (!vol) return false;
+    vol.linkPath = writerChapterRows[0].target;
+    return true;
+  }
   function fillWriterChapterSelect(select, selected) {
     if (!select) return;
     select.innerHTML = '<option value="">不关联</option>' + writerChapterFiles.map((f) => '<option value="' + escapeHtml(f) + '">' + escapeHtml(baseName(f)) + "</option>").join("");
@@ -3683,6 +3692,7 @@
     $("writerDock").hidden = false;
     $("writerBtn").classList.add("active");
     await refreshWriterChapterFiles();
+    ensureFirstVolumeStart();
     applyVolumeRanges();
     if (!currentOutlineNode() && state.writer.outline.nodes.length) state.writerOutlineId = state.writer.outline.nodes[0].id;
     if (!currentTimeline() && state.writer.timelines.length) state.writerTimelineId = state.writer.timelines[0].id;
@@ -3883,9 +3893,13 @@
       id: newWriterId("n"), parentId: parentId || "", type: type || "volume",
       title: title || (OUTLINE_TYPE_LABEL[type] || "卷"), summary: "", status: "idea", linkPath: "", linkFragment: "",
     };
+    if (type === "volume" && !state.writer.outline.nodes.some((x) => x.type === "volume") && writerChapterRows[0]?.target) {
+      n.linkPath = writerChapterRows[0].target;
+    }
     state.writer.outline.nodes.push(n);
     state.writerOutlineId = n.id;
     scheduleWriterPersist();
+    if (n.type === "volume" && n.linkPath) applyVolumeRanges();
     renderOutlineTree();
     renderOutlineForm();
     return n;
