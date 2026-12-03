@@ -3650,16 +3650,25 @@
     const walk = (parentId, depth) => {
       for (const n of byParent.get(parentId) || []) {
         const status = n.status || "idea";
+        const linked = n.linkPath ? baseName(n.linkPath) : "";
         parts.push('<div class="writer-tree-row' + (n.id === state.writerOutlineId ? " selected" : "") + '" data-id="' + escapeHtml(n.id) + '" style="padding-left:' + (7 + depth * 14) + 'px">' +
           '<span class="wt-type">' + escapeHtml(OUTLINE_TYPE_LABEL[n.type] || "章") + '</span>' +
-          '<span class="wt-title">' + escapeHtml(n.title || "未命名") + '</span>' +
-          '<span class="wt-dot ' + escapeHtml(status) + '"></span></div>');
+          '<span class="wt-main"><span class="wt-title">' + escapeHtml(n.title || "未命名") + '</span>' +
+          (linked ? '<span class="wt-link" title="关联章节：' + escapeHtml(n.linkPath) + '">↗ ' + escapeHtml(linked) + '</span>' : "") +
+          '</span><span class="wt-dot ' + escapeHtml(status) + '"></span></div>');
         walk(n.id, depth + 1);
       }
     };
     walk("", 0);
     tree.innerHTML = parts.join("");
-    tree.querySelectorAll(".writer-tree-row").forEach((row) => row.addEventListener("click", () => selectOutlineNode(row.dataset.id)));
+    tree.querySelectorAll(".writer-tree-row").forEach((row) => {
+      row.addEventListener("click", () => selectOutlineNode(row.dataset.id));
+      row.addEventListener("dblclick", async () => {
+        await selectOutlineNode(row.dataset.id);
+        const node = currentOutlineNode();
+        if (node && node.linkPath) openOutlineChapter().catch((e) => status(e.message, true));
+      });
+    });
   }
   async function selectOutlineNode(id) {
     state.writerOutlineId = id;

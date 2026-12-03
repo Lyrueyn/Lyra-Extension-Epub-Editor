@@ -592,6 +592,11 @@ body.focus-mode #writerDock{display:none !important}
 .writer-form-title{font-size:11px;font-weight:600;color:var(--text)}
 .writer-help{color:var(--muted);font-size:9.5px;line-height:1.55;border-left:2px solid color-mix(in srgb,var(--accent) 35%,var(--line));padding-left:7px}
 
+/* 大纲节点的关联章节 */
+.wt-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.writer-tree-row .wt-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.writer-tree-row .wt-link{font:8.5px/1.2 Consolas,monospace;color:var(--accent);opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
 </style>
 </head><body>
 <header id="topbar">
@@ -725,7 +730,7 @@ body.focus-mode #writerDock{display:none !important}
         <button id="writerImportOutline" type="button" title="按现有 EPUB 章节生成大纲">导入章节</button>
       </div>
       <div id="writerOutlineTree" class="writer-list"></div>
-      <div class="writer-outline-note">卷 → 章 → 场景，逐级点「＋」拆分；选中后在右侧改标题和摘要。</div>
+      <div class="writer-outline-note">卷 → 章 → 场景，逐级点「＋」拆分；选中后在右侧改标题和摘要。有关联章节的节点会显示文件，双击直接打开。</div>
     </aside>
     <section class="writer-graph-col">
       <div class="writer-timeline-bar">
@@ -897,5 +902,5 @@ body.focus-mode #writerDock{display:none !important}
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.47"></script>
+<script src="app.js?v=1.0.48"></script>
 </body></html>
