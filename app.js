@@ -20,6 +20,7 @@
     cmDocs: new Map(), binaryDoc: null, readerPrefs: null, followReader: false,
     docMode: false, docChapter: "", docBefore: "", docAfter: "", docLoading: false, docLastText: "", docRange: null,
     previewRel: "", previewReady: false, focusMode: false, bookCssFont: "",
+    writer: null, writerTab: "outline", writerOutlineId: "", writerTimelineId: "", writerEventId: "", writerEventNew: false,
   };
   let cm = null;
   const THEMES = ["lyra", "violet", "emerald", "sunset", "sakura", "light"];
@@ -151,6 +152,7 @@
     state.zip.forEach((path, entry) => {
       if (entry.dir) return;
       if (/\.bak$/i.test(path) || /(^|\/)\.dsh-draft\.json$/i.test(path)) return;
+      if (/(^|\/)\.lyra(\/|$)/i.test(path)) return;
       out.push(path);
     });
     return out.sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
@@ -989,6 +991,7 @@
     try { await loadBookFontsForEditor(); } catch { }
     let restoredDraft = false;
     try { restoredDraft = await restoreDraftIfAny(); } catch { }
+    try { await loadWriterData(); } catch { state.writer = emptyWriter(); }
     const files = listFiles();
     const target = files.find((f) => /\.(x?html?|htm)$/i.test(f)) || files[0];
     if (target) await openEntry(target); else {
@@ -2822,6 +2825,7 @@
       formatCurrentFile();
     });
     $("fontBtn").addEventListener("click", () => openFontPanel().catch((e) => status(e.message, true)));
+    bindWriterUI();
     $("fontPreset").addEventListener("change", updateFontPreview);
     $("fontImportBtn").addEventListener("click", () => $("fontFile").click());
     $("fontFile").addEventListener("change", () => {
@@ -2932,6 +2936,7 @@
     $("reloadBtn").addEventListener("click", () => { if (state.dirty.size && !confirm("有未保存修改，确定重新加载？")) return; loadFromHost(); });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !$("assetsOverlay").hidden) { closeAssets(); return; }
+      if (event.key === "Escape" && !$("writerOverlay").hidden) { closeWriter().catch(() => { }); return; }
       if (event.key === "Escape" && !$("docFindBar").hidden) { closeDocFind(); return; }
       if (event.key === "Escape" && !$("fontOverlay").hidden) { closeFontPanel(); return; }
       if (event.key === "Escape" && !$("metaOverlay").hidden) { closeMetadata(); return; }
@@ -2950,6 +2955,7 @@
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "m") { event.preventDefault(); openMetadata().catch((e) => status(e.message, true)); return; }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "i") { event.preventDefault(); openAssets().catch((e) => status(e.message, true)); return; }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") { event.preventDefault(); openGlobalFind(); return; }
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "w") { event.preventDefault(); openWriter("outline").catch((e) => status(e.message, true)); return; }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "o") { event.preventDefault(); openOutline().catch((e) => status(e.message, true)); return; }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); saveBook(); return; }
       if (EMBEDDED && event.key === "Escape" && $("findBar").hidden) {
@@ -3401,6 +3407,516 @@
     } else {
       updateDocFindCount();
     }
+  }
+
+  // ---------- 写作：大纲 / 时间线 ----------
+  const WRITER_PATH = ".lyra/writer.json";
+  const OUTLINE_TYPE_LABEL = { volume: "卷", chapter: "章", scene: "场景" };
+  const OUTLINE_STATUS_LABEL = { idea: "点子", draft: "草稿", done: "完成" };
+  const TIMELINE_COLORS = ["#66CCFF", "#C9A86A", "#8ED081", "#D58CF0", "#FF8A9C", "#F2C14E"];
+  let writerPersistTimer = 0;
+  let writerChapterFiles = [];
+  function emptyWriter() { return { version: 1, outline: { nodes: [] }, timelines: [] }; }
+  function newWriterId(prefix) { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
+  function normalizeWriter(raw) {
+    const out = emptyWriter();
+    if (!raw || typeof raw !== "object") return out;
+    const rawNodes = raw.outline && Array.isArray(raw.outline.nodes) ? raw.outline.nodes : (Array.isArray(raw.outline) ? raw.outline : []);
+    const seen = new Set();
+    for (const n of rawNodes) {
+      if (!n || typeof n !== "object") continue;
+      let id = String(n.id || newWriterId("n"));
+      if (seen.has(id)) id = newWriterId("n");
+      seen.add(id);
+      const type = OUTLINE_TYPE_LABEL[n.type] ? n.type : "chapter";
+      out.outline.nodes.push({
+        id,
+        parentId: n.parentId ? String(n.parentId) : "",
+        type,
+        title: String(n.title || OUTLINE_TYPE_LABEL[type]),
+        summary: String(n.summary || ""),
+        status: OUTLINE_STATUS_LABEL[n.status] ? n.status : "idea",
+        linkPath: String(n.linkPath || ""),
+        linkFragment: String(n.linkFragment || ""),
+      });
+    }
+    const ids = new Set(out.outline.nodes.map((n) => n.id));
+    for (const n of out.outline.nodes) if (n.parentId && !ids.has(n.parentId)) n.parentId = "";
+    const rawTimelines = Array.isArray(raw.timelines) ? raw.timelines : [];
+    const timelineIds = new Set();
+    for (const t of rawTimelines) {
+      if (!t || typeof t !== "object") continue;
+      let id = String(t.id || newWriterId("tl"));
+      if (timelineIds.has(id)) id = newWriterId("tl");
+      timelineIds.add(id);
+      const timeline = {
+        id,
+        name: String(t.name || "时间线"),
+        unit: String(t.unit || "天"),
+        flow: Number.isFinite(Number(t.flow)) ? Number(t.flow) : 1,
+        color: /^#[0-9a-f]{6}$/i.test(String(t.color || "")) ? String(t.color) : TIMELINE_COLORS[out.timelines.length % TIMELINE_COLORS.length],
+        description: String(t.description || t.desc || ""),
+        events: [],
+      };
+      const rawEvents = Array.isArray(t.events) ? t.events : [];
+      for (const e of rawEvents) {
+        if (!e || typeof e !== "object") continue;
+        timeline.events.push({
+          id: String(e.id || newWriterId("ev")),
+          time: Number.isFinite(Number(e.time)) ? Number(e.time) : 0,
+          duration: Math.max(0, Number.isFinite(Number(e.duration)) ? Number(e.duration) : 0),
+          title: String(e.title || "事件"),
+          summary: String(e.summary || ""),
+          linkType: e.linkType === "outline" || e.linkType === "chapter" ? e.linkType : "",
+          linkId: String(e.linkId || ""),
+          linkPath: String(e.linkPath || ""),
+        });
+      }
+      out.timelines.push(timeline);
+    }
+    return out;
+  }
+  async function loadWriterData() {
+    state.writer = emptyWriter();
+    if (!state.zip) return;
+    const text = await entryText(WRITER_PATH);
+    if (!text) return;
+    try { state.writer = normalizeWriter(JSON.parse(text)); } catch { state.writer = emptyWriter(); }
+    state.writerOutlineId = state.writer.outline.nodes[0]?.id || "";
+    state.writerTimelineId = state.writer.timelines[0]?.id || "";
+  }
+  function writerJsonText() { return JSON.stringify(state.writer || emptyWriter(), null, 2) + "\n"; }
+  function persistWriter() {
+    if (!state.zip || !state.writer) return;
+    const text = writerJsonText();
+    try { state.zip.file(WRITER_PATH, text); markEntryEdited(WRITER_PATH, text); } catch { }
+  }
+  function scheduleWriterPersist() {
+    clearTimeout(writerPersistTimer);
+    writerPersistTimer = setTimeout(() => { writerPersistTimer = 0; persistWriter(); }, 280);
+  }
+  function flushWriterPersist() {
+    if (writerPersistTimer) { clearTimeout(writerPersistTimer); writerPersistTimer = 0; persistWriter(); }
+  }
+  function currentOutlineNode() { return (state.writer?.outline.nodes || []).find((n) => n.id === state.writerOutlineId) || null; }
+  function currentTimeline() { return (state.writer?.timelines || []).find((t) => t.id === state.writerTimelineId) || null; }
+  function outlineSiblings(parentId) { return (state.writer?.outline.nodes || []).filter((n) => (n.parentId || "") === (parentId || "")); }
+  function outlineDescendantIds(id) {
+    const all = state.writer?.outline.nodes || [];
+    const out = new Set([id]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const n of all) if (n.parentId && out.has(n.parentId) && !out.has(n.id)) { out.add(n.id); changed = true; }
+    }
+    return out;
+  }
+  async function refreshWriterChapterFiles() {
+    try {
+      const spine = await spineChapterFiles();
+      const list = (spine.targets || []).filter((f) => f && state.zip && state.zip.file(f) && isHtmlFile(f));
+      if (!list.length) list.push(...listFiles().filter((f) => isHtmlFile(f)));
+      writerChapterFiles = Array.from(new Set(list));
+    } catch { writerChapterFiles = []; }
+  }
+  function fillWriterChapterSelect(select, selected) {
+    if (!select) return;
+    select.innerHTML = '<option value="">不关联</option>' + writerChapterFiles.map((f) => '<option value="' + escapeHtml(f) + '">' + escapeHtml(baseName(f)) + "</option>").join("");
+    select.value = selected || "";
+  }
+  function renderWriter() {
+    if (state.writerTab === "timeline") renderTimelineList(); else renderOutlineTree();
+  }
+  async function openWriter(tab) {
+    if (!state.zip) { status("先打开一本 EPUB", true); return; }
+    if (!state.writer) state.writer = emptyWriter();
+    state.writerTab = tab || state.writerTab || "outline";
+    $("writerBook").textContent = state.name || "";
+    $("writerOverlay").hidden = false;
+    await refreshWriterChapterFiles();
+    switchWriterTab(state.writerTab);
+  }
+  async function closeWriter() {
+    flushWriterPersist();
+    $("writerOverlay").hidden = true;
+    state.writerEventId = "";
+  }
+  async function switchWriterTab(tab) {
+    state.writerTab = tab;
+    $("writerOutlineTab").classList.toggle("active", tab === "outline");
+    $("writerTimelineTab").classList.toggle("active", tab === "timeline");
+    $("writerOutlineSide").hidden = tab !== "outline";
+    $("writerOutlineMain").hidden = tab !== "outline";
+    $("writerTimelineSide").hidden = tab !== "timeline";
+    $("writerTimelineMain").hidden = tab !== "timeline";
+    if (tab === "outline") {
+      if (!currentOutlineNode() && state.writer.outline.nodes.length) state.writerOutlineId = state.writer.outline.nodes[0].id;
+      renderOutlineTree();
+      await renderOutlineForm();
+    } else {
+      if (!currentTimeline() && state.writer.timelines.length) state.writerTimelineId = state.writer.timelines[0].id;
+      renderTimelineList();
+      renderTimelineForm();
+    }
+  }
+  function renderOutlineTree() {
+    const tree = $("writerOutlineTree");
+    if (!tree) return;
+    const nodes = state.writer.outline.nodes || [];
+    if (!nodes.length) { tree.innerHTML = '<div class="writer-empty" style="padding:26px 8px">还没有结构</div>'; return; }
+    const byParent = new Map();
+    for (const n of nodes) {
+      const key = n.parentId || "";
+      if (!byParent.has(key)) byParent.set(key, []);
+      byParent.get(key).push(n);
+    }
+    const parts = [];
+    const walk = (parentId, depth) => {
+      for (const n of byParent.get(parentId) || []) {
+        const status = n.status || "idea";
+        parts.push('<div class="writer-tree-row' + (n.id === state.writerOutlineId ? " selected" : "") + '" data-id="' + escapeHtml(n.id) + '" style="padding-left:' + (7 + depth * 14) + 'px">' +
+          '<span class="wt-type">' + escapeHtml(OUTLINE_TYPE_LABEL[n.type] || "章") + '</span>' +
+          '<span class="wt-title">' + escapeHtml(n.title || "未命名") + '</span>' +
+          '<span class="wt-dot ' + escapeHtml(status) + '"></span></div>');
+        walk(n.id, depth + 1);
+      }
+    };
+    walk("", 0);
+    tree.innerHTML = parts.join("");
+    tree.querySelectorAll(".writer-tree-row").forEach((row) => row.addEventListener("click", () => selectOutlineNode(row.dataset.id)));
+  }
+  async function selectOutlineNode(id) {
+    state.writerOutlineId = id;
+    renderOutlineTree();
+    await renderOutlineForm();
+  }
+  async function renderOutlineForm() {
+    const node = currentOutlineNode();
+    const form = $("writerOutlineForm");
+    const empty = $("writerOutlineEmpty");
+    if (!node) { form.hidden = true; empty.hidden = false; return; }
+    empty.hidden = true; form.hidden = false;
+    $("writerOutlineTitle").value = node.title || "";
+    $("writerOutlineType").value = node.type || "chapter";
+    $("writerOutlineStatus").value = node.status || "idea";
+    $("writerOutlineSummary").value = node.summary || "";
+    fillWriterChapterSelect($("writerOutlineLink"), node.linkPath || "");
+    $("writerOutlineOpen").disabled = !node.linkPath;
+  }
+  function addOutlineNode(parentId, type, title) {
+    const n = {
+      id: newWriterId("n"), parentId: parentId || "", type: type || "volume",
+      title: title || (OUTLINE_TYPE_LABEL[type] || "卷"), summary: "", status: "idea", linkPath: "", linkFragment: "",
+    };
+    state.writer.outline.nodes.push(n);
+    state.writerOutlineId = n.id;
+    scheduleWriterPersist();
+    renderOutlineTree();
+    renderOutlineForm();
+  }
+  function outlineChildType(parent) {
+    if (!parent) return "volume";
+    if (parent.type === "volume") return "chapter";
+    if (parent.type === "chapter") return "scene";
+    return "scene";
+  }
+  function moveOutlineNode(dir) {
+    const node = currentOutlineNode();
+    if (!node) return;
+    const siblings = outlineSiblings(node.parentId || "");
+    const idx = siblings.findIndex((n) => n.id === node.id);
+    const next = idx + dir;
+    if (idx < 0 || next < 0 || next >= siblings.length) return;
+    const arr = state.writer.outline.nodes;
+    const a = arr.indexOf(siblings[idx]);
+    const b = arr.indexOf(siblings[next]);
+    if (a < 0 || b < 0) return;
+    [arr[a], arr[b]] = [arr[b], arr[a]];
+    scheduleWriterPersist();
+    renderOutlineTree();
+  }
+  function deleteOutlineNode() {
+    const node = currentOutlineNode();
+    if (!node) return;
+    const ids = outlineDescendantIds(node.id);
+    if (!confirm("删除「" + node.title + "」" + (ids.size > 1 ? "及其 " + (ids.size - 1) + " 个子节点" : "") + "？")) return;
+    state.writer.outline.nodes = state.writer.outline.nodes.filter((n) => !ids.has(n.id));
+    for (const t of state.writer.timelines || []) for (const e of t.events || []) if (e.linkType === "outline" && ids.has(e.linkId)) { e.linkType = ""; e.linkId = ""; }
+    state.writerOutlineId = outlineSiblings(node.parentId || "")[0]?.id || state.writer.outline.nodes[0]?.id || "";
+    scheduleWriterPersist();
+    renderOutlineTree();
+    renderOutlineForm();
+  }
+  async function openOutlineChapter() {
+    const node = currentOutlineNode();
+    if (!node || !node.linkPath || !state.zip || !state.zip.file(node.linkPath)) { status("这个大纲节点还没有关联章节", true); return; }
+    await closeWriter();
+    await openEntry(node.linkPath);
+    if (node.linkFragment) {
+      const txt = cm.getValue();
+      const needle = 'id="' + node.linkFragment.replace(/"/g, "") + '"';
+      const at = txt.indexOf(needle);
+      if (at >= 0) cm.setCursor(cm.posFromIndex(at));
+    }
+  }
+
+  function renderTimelineList() {
+    const list = $("writerTimelineList");
+    if (!list) return;
+    const timelines = state.writer.timelines || [];
+    if (!timelines.length) { list.innerHTML = '<div class="writer-empty" style="padding:26px 8px">还没有时间线</div>'; return; }
+    list.innerHTML = timelines.map((t) =>
+      '<div class="writer-timeline-item' + (t.id === state.writerTimelineId ? " selected" : "") + '" data-id="' + escapeHtml(t.id) + '" style="border-left:3px solid ' + escapeHtml(t.color) + '">' +
+      '<b>' + escapeHtml(t.name || "时间线") + '</b>' +
+      '<small>' + escapeHtml(t.unit || "天") + ' · 流速 ' + escapeHtml(String(t.flow ?? 1)) + ' · ' + (t.events || []).length + ' 个事件</small></div>'
+    ).join("");
+    list.querySelectorAll(".writer-timeline-item").forEach((row) => row.addEventListener("click", () => selectTimeline(row.dataset.id)));
+  }
+  function selectTimeline(id) {
+    state.writerTimelineId = id;
+    state.writerEventId = "";
+    renderTimelineList();
+    renderTimelineForm();
+  }
+  function addTimeline() {
+    const idx = (state.writer.timelines || []).length;
+    const t = {
+      id: newWriterId("tl"),
+      name: "时间线 " + (idx + 1),
+      unit: "天",
+      flow: 1,
+      color: TIMELINE_COLORS[idx % TIMELINE_COLORS.length],
+      description: "",
+      events: [],
+    };
+    state.writer.timelines.push(t);
+    state.writerTimelineId = t.id;
+    scheduleWriterPersist();
+    renderTimelineList();
+    renderTimelineForm();
+  }
+  function deleteTimeline() {
+    const t = currentTimeline();
+    if (!t) return;
+    if (!confirm("删除时间线「" + t.name + "」？")) return;
+    state.writer.timelines = state.writer.timelines.filter((x) => x.id !== t.id);
+    state.writerTimelineId = state.writer.timelines[0]?.id || "";
+    state.writerEventId = "";
+    scheduleWriterPersist();
+    renderTimelineList();
+    renderTimelineForm();
+  }
+  function formatTimelineNumber(n) {
+    const v = Number(n) || 0;
+    return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+  }
+  function renderTimelineForm() {
+    const t = currentTimeline();
+    const form = $("writerTimelineForm");
+    const empty = $("writerTimelineEmpty");
+    if (!t) { form.hidden = true; empty.hidden = false; return; }
+    empty.hidden = true; form.hidden = false;
+    $("writerTimelineName").value = t.name || "";
+    $("writerTimelineUnit").value = t.unit || "";
+    $("writerTimelineFlow").value = String(t.flow ?? 1);
+    $("writerTimelineColor").value = t.color || "#66CCFF";
+    $("writerTimelineDesc").value = t.description || "";
+    $("writerTimelineHint").textContent = "独立刻度 · 1 " + (t.unit || "时间单位") + " = " + formatTimelineNumber(t.flow) + " 参考单位";
+    renderTimelineTrack();
+    renderEventList();
+    if (state.writerEventId) {
+      const ev = (t.events || []).find((e) => e.id === state.writerEventId);
+      if (ev) populateEventForm(ev); else { state.writerEventId = ""; $("writerEventForm").hidden = true; }
+    } else $("writerEventForm").hidden = true;
+  }
+  function timelineEventsSorted(t) { return (t.events || []).slice().sort((a, b) => a.time - b.time); }
+  function renderTimelineTrack() {
+    const track = $("writerTimelineTrack");
+    const t = currentTimeline();
+    if (!track || !t) return;
+    const events = timelineEventsSorted(t);
+    if (!events.length) {
+      track.innerHTML = '<div class="writer-track-line" style="background:' + escapeHtml(t.color) + ';opacity:.35"></div><div class="writer-track-empty">还没有事件</div>';
+      return;
+    }
+    let min = Math.min(...events.map((e) => e.time));
+    let max = Math.max(...events.map((e) => e.time + (e.duration || 0)));
+    if (min === max) { min -= 1; max += 1; }
+    const range = max - min || 1;
+    const markers = events.map((e) => {
+      const pct = Math.max(2, Math.min(98, ((e.time - min) / range) * 100));
+      return '<div class="writer-track-marker" data-id="' + escapeHtml(e.id) + '" style="left:' + pct.toFixed(2) + '%" title="' + escapeHtml(e.title + " · " + formatTimelineNumber(e.time) + " " + (t.unit || "")) + '">' +
+        '<i style="background:' + escapeHtml(t.color) + ';box-shadow:0 0 0 1px ' + escapeHtml(t.color) + '"></i>' +
+        '<span>' + escapeHtml(formatTimelineNumber(e.time) + " " + (t.unit || "")) + '</span></div>';
+    }).join("");
+    track.innerHTML = '<div class="writer-track-line" style="background:' + escapeHtml(t.color) + ';opacity:.65"></div>' +
+      '<div class="writer-track-axis left">' + escapeHtml(formatTimelineNumber(min)) + '</div>' +
+      '<div class="writer-track-axis right">' + escapeHtml(formatTimelineNumber(max)) + '</div>' + markers;
+    track.querySelectorAll(".writer-track-marker").forEach((m) => m.addEventListener("click", () => openEventForm(m.dataset.id)));
+  }
+  function renderEventList() {
+    const wrap = $("writerEventList");
+    const t = currentTimeline();
+    if (!wrap || !t) return;
+    const events = timelineEventsSorted(t);
+    if (!events.length) { wrap.innerHTML = '<div class="writer-empty" style="padding:18px 8px">还没有事件</div>'; return; }
+    wrap.innerHTML = events.map((e) => {
+      const linked = e.linkType === "outline" ? (state.writer.outline.nodes.find((n) => n.id === e.linkId)?.title || "") :
+        (e.linkType === "chapter" ? baseName(e.linkPath) : "");
+      return '<div class="writer-event-row" data-id="' + escapeHtml(e.id) + '">' +
+        '<span class="wet">' + escapeHtml(formatTimelineNumber(e.time) + " " + (t.unit || "")) + (e.duration ? " → " + escapeHtml(formatTimelineNumber(e.time + e.duration)) : "") + '</span>' +
+        '<span class="wetitle">' + escapeHtml(e.title || "事件") + '</span>' +
+        '<span class="writer-date">' + escapeHtml(linked) + '</span>' +
+        (e.summary ? '<span class="wesum">' + escapeHtml(e.summary) + '</span>' : '') + '</div>';
+    }).join("");
+    wrap.querySelectorAll(".writer-event-row").forEach((row) => row.addEventListener("click", () => openEventForm(row.dataset.id)));
+  }
+  function eventLinkSelectValue(e) {
+    if (!e || !e.linkType) return "";
+    if (e.linkType === "outline") return "outline:" + e.linkId;
+    if (e.linkType === "chapter") return "chapter:" + e.linkPath;
+    return "";
+  }
+  function fillEventLinkSelect(select, e) {
+    if (!select) return;
+    const outline = (state.writer.outline.nodes || []).map((n) => '<option value="outline:' + escapeHtml(n.id) + '">大纲 · ' + escapeHtml(OUTLINE_TYPE_LABEL[n.type] || "章") + " · " + escapeHtml(n.title || "未命名") + "</option>").join("");
+    const chapters = writerChapterFiles.map((f) => '<option value="chapter:' + escapeHtml(f) + '">章节 · ' + escapeHtml(baseName(f)) + "</option>").join("");
+    select.innerHTML = '<option value="">不关联</option>' +
+      (outline ? '<optgroup label="大纲节点">' + outline + "</optgroup>" : "") +
+      (chapters ? '<optgroup label="EPUB 章节">' + chapters + "</optgroup>" : "");
+    select.value = eventLinkSelectValue(e);
+  }
+  function openEventForm(id) {
+    const t = currentTimeline();
+    if (!t) return;
+    const ev = (t.events || []).find((e) => e.id === id);
+    if (!ev) return;
+    state.writerEventId = id;
+    state.writerEventNew = false;
+    populateEventForm(ev);
+    $("writerEventForm").hidden = false;
+    $("writerEventForm").scrollIntoView({ block: "nearest" });
+  }
+  function populateEventForm(ev) {
+    $("writerEventTime").value = String(ev.time ?? 0);
+    $("writerEventDuration").value = String(ev.duration ?? 0);
+    $("writerEventTitle").value = ev.title || "";
+    $("writerEventSummary").value = ev.summary || "";
+    fillEventLinkSelect($("writerEventLink"), ev);
+  }
+  function addTimelineEvent() {
+    const t = currentTimeline();
+    if (!t) return;
+    const max = (t.events || []).reduce((m, e) => Math.max(m, e.time + (e.duration || 0)), 0);
+    const ev = {
+      id: newWriterId("ev"), time: max + 1, duration: 0, title: "新事件", summary: "",
+      linkType: "", linkId: "", linkPath: "",
+    };
+    t.events.push(ev);
+    state.writerEventId = ev.id;
+    state.writerEventNew = true;
+    scheduleWriterPersist();
+    renderTimelineList();
+    renderTimelineForm();
+    $("writerEventForm").hidden = false;
+  }
+  function saveTimelineEvent() {
+    const t = currentTimeline();
+    const ev = state.writerEventId ? (t?.events || []).find((e) => e.id === state.writerEventId) : null;
+    if (!t || !ev) return;
+    ev.time = Number($("writerEventTime").value) || 0;
+    ev.duration = Math.max(0, Number($("writerEventDuration").value) || 0);
+    ev.title = $("writerEventTitle").value.trim() || "事件";
+    ev.summary = $("writerEventSummary").value;
+    const link = $("writerEventLink").value;
+    ev.linkType = ""; ev.linkId = ""; ev.linkPath = "";
+    if (link.startsWith("outline:")) { ev.linkType = "outline"; ev.linkId = link.slice(8); }
+    else if (link.startsWith("chapter:")) { ev.linkType = "chapter"; ev.linkPath = link.slice(8); }
+    scheduleWriterPersist();
+    $("writerEventForm").hidden = true;
+    state.writerEventId = "";
+    state.writerEventNew = false;
+    renderTimelineList();
+    renderTimelineForm();
+  }
+  function cancelTimelineEvent() {
+    const t = currentTimeline();
+    if (t && state.writerEventNew && state.writerEventId) {
+      t.events = (t.events || []).filter((e) => e.id !== state.writerEventId);
+      scheduleWriterPersist();
+    }
+    $("writerEventForm").hidden = true;
+    state.writerEventId = "";
+    state.writerEventNew = false;
+    renderTimelineList();
+    renderTimelineForm();
+  }
+  function deleteTimelineEvent() {
+    const t = currentTimeline();
+    if (!t || !state.writerEventId) return;
+    t.events = (t.events || []).filter((e) => e.id !== state.writerEventId);
+    state.writerEventId = "";
+    scheduleWriterPersist();
+    $("writerEventForm").hidden = true;
+    renderTimelineForm();
+  }
+
+  function updateOutlineNode(patch) {
+    const node = currentOutlineNode();
+    if (!node) return;
+    Object.assign(node, patch);
+    scheduleWriterPersist();
+    if ("title" in patch || "type" in patch || "status" in patch) renderOutlineTree();
+    if ("linkPath" in patch) $("writerOutlineOpen").disabled = !node.linkPath;
+  }
+  function updateTimelineField(field, value) {
+    const t = currentTimeline();
+    if (!t) return;
+    if (field === "flow") t.flow = Math.max(0, Number(value) || 0);
+    else t[field] = value;
+    scheduleWriterPersist();
+    renderTimelineList();
+    $("writerTimelineHint").textContent = "独立刻度 · 1 " + (t.unit || "时间单位") + " = " + formatTimelineNumber(t.flow) + " 参考单位";
+    if (field === "color" || field === "unit") renderTimelineTrack();
+    if (field === "color") renderEventList();
+  }
+  function bindWriterUI() {
+    $("writerBtn").addEventListener("click", () => openWriter("outline").catch((e) => status(e.message, true)));
+    $("writerClose").addEventListener("click", () => { closeWriter().catch(() => { }); });
+    $("writerOverlay").addEventListener("click", (event) => { if (event.target === $("writerOverlay")) closeWriter().catch(() => { }); });
+    $("writerOutlineTab").addEventListener("click", () => switchWriterTab("outline").catch(() => { }));
+    $("writerTimelineTab").addEventListener("click", () => switchWriterTab("timeline").catch(() => { }));
+    $("writerAddRoot").addEventListener("click", () => addOutlineNode("", "volume", "新卷"));
+    $("writerOutlineChild").addEventListener("click", () => {
+      const node = currentOutlineNode();
+      const type = outlineChildType(node);
+      addOutlineNode(node ? node.id : "", type, "新" + (OUTLINE_TYPE_LABEL[type] || "节点"));
+    });
+    $("writerOutlineSibling").addEventListener("click", () => {
+      const node = currentOutlineNode();
+      addOutlineNode(node ? node.parentId : "", node ? node.type : "volume", "新" + (OUTLINE_TYPE_LABEL[node?.type || "volume"] || "卷"));
+    });
+    $("writerOutlineUp").addEventListener("click", () => moveOutlineNode(-1));
+    $("writerOutlineDown").addEventListener("click", () => moveOutlineNode(1));
+    $("writerOutlineDelete").addEventListener("click", deleteOutlineNode);
+    $("writerOutlineOpen").addEventListener("click", () => openOutlineChapter().catch((e) => status(e.message, true)));
+    $("writerOutlineTitle").addEventListener("input", () => updateOutlineNode({ title: $("writerOutlineTitle").value }));
+    $("writerOutlineType").addEventListener("change", () => updateOutlineNode({ type: $("writerOutlineType").value }));
+    $("writerOutlineStatus").addEventListener("change", () => updateOutlineNode({ status: $("writerOutlineStatus").value }));
+    $("writerOutlineLink").addEventListener("change", () => updateOutlineNode({ linkPath: $("writerOutlineLink").value }));
+    $("writerOutlineSummary").addEventListener("input", () => updateOutlineNode({ summary: $("writerOutlineSummary").value }));
+    $("writerAddTimeline").addEventListener("click", addTimeline);
+    $("writerDeleteTimeline").addEventListener("click", deleteTimeline);
+    $("writerTimelineName").addEventListener("input", () => updateTimelineField("name", $("writerTimelineName").value));
+    $("writerTimelineUnit").addEventListener("input", () => updateTimelineField("unit", $("writerTimelineUnit").value));
+    $("writerTimelineFlow").addEventListener("input", () => updateTimelineField("flow", $("writerTimelineFlow").value));
+    $("writerTimelineColor").addEventListener("input", () => updateTimelineField("color", $("writerTimelineColor").value));
+    $("writerTimelineDesc").addEventListener("input", () => updateTimelineField("description", $("writerTimelineDesc").value));
+    $("writerAddEvent").addEventListener("click", addTimelineEvent);
+    $("writerEventSave").addEventListener("click", saveTimelineEvent);
+    $("writerEventCancel").addEventListener("click", cancelTimelineEvent);
+    $("writerEventDelete").addEventListener("click", deleteTimelineEvent);
+    $("writerEventLink").addEventListener("change", () => { });
   }
 
   function initEditor() {
