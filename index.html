@@ -749,13 +749,13 @@ body.focus-mode #writerDock{display:none !important}
       <div id="writerInspectorEmpty" class="writer-empty">选择左侧大纲节点，或点时间线上的一条轨道 / 一个事件。</div>
       <div id="writerOutlineForm" class="writer-form" hidden>
         <div class="writer-form-title" id="writerOutlineKindTitle">大纲节点</div>
-        <div class="writer-help">卷是分卷，章是正文单元，场景是章里的一段。选中节点后在右侧修改；「＋子节点」继续向下拆。关联章节只用于跳转，不会自动改 EPUB 目录。</div>
+        <div class="writer-help" id="writerOutlineHelp">卷是分卷，章是正文单元，场景是章里的一段。选中节点后在右侧修改；「＋子节点」继续向下拆。关联章节只用于跳转，不会自动改 EPUB 目录。</div>
         <label>标题<input id="writerOutlineTitle" type="text" spellcheck="false"></label>
         <div class="writer-grid">
           <label>类型<select id="writerOutlineType"><option value="volume">卷</option><option value="chapter">章</option><option value="scene">场景</option></select></label>
           <label>状态<select id="writerOutlineStatus"><option value="idea">点子</option><option value="draft">草稿</option><option value="done">完成</option></select></label>
         </div>
-        <label>关联章节<select id="writerOutlineLink"></select></label>
+        <label><span id="writerOutlineLinkLabel">关联章节</span><select id="writerOutlineLink"></select></label>
         <label>摘要<textarea id="writerOutlineSummary" rows="5" spellcheck="false"></textarea></label>
         <div class="writer-actions">
           <button id="writerOutlineChild" type="button">＋子节点</button>
@@ -902,5 +902,5 @@ body.focus-mode #writerDock{display:none !important}
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.48"></script>
+<script src="app.js?v=1.0.49"></script>
 </body></html>

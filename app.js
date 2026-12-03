@@ -3416,6 +3416,7 @@
   const TIMELINE_COLORS = ["#66CCFF", "#C9A86A", "#8ED081", "#D58CF0", "#FF8A9C", "#F2C14E"];
   let writerPersistTimer = 0;
   let writerChapterFiles = [];
+  let writerChapterRows = [];
   let writerInspectorKind = "";
   function newWriterId(prefix) { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
   const KNOWN_UNIT_RATIOS = { "天": 1, "日": 1, "年": 365, "月": 30, "时": 1 / 24, "小时": 1 / 24, "刻": 1 / 12, "分钟": 1 / 1440, "秒": 1 / 86400 };
@@ -3451,7 +3452,7 @@
         id, parentId: n.parentId ? String(n.parentId) : "", type,
         title: String(n.title || OUTLINE_TYPE_LABEL[type]), summary: String(n.summary || ""),
         status: OUTLINE_STATUS_LABEL[n.status] ? n.status : "idea",
-        linkPath: String(n.linkPath || ""), linkFragment: String(n.linkFragment || ""),
+        linkPath: String(n.linkPath || ""), linkFragment: String(n.linkFragment || ""), auto: !!n.auto,
       });
     }
     const ids = new Set(out.outline.nodes.map((n) => n.id));
@@ -3575,11 +3576,96 @@
   }
   async function refreshWriterChapterFiles() {
     try {
-      const spine = await spineChapterFiles();
-      const list = (spine.targets || []).filter((f) => f && state.zip && state.zip.file(f) && isHtmlFile(f));
-      if (!list.length) list.push(...listFiles().filter((f) => isHtmlFile(f)));
-      writerChapterFiles = Array.from(new Set(list));
-    } catch { writerChapterFiles = []; }
+      const data = await readOutlineData();
+      writerChapterRows = (data.rows || []).filter((r) => r.target && state.zip && state.zip.file(r.target) && isHtmlFile(r.target));
+      writerChapterFiles = writerChapterRows.map((r) => r.target);
+      if (!writerChapterFiles.length) throw new Error("no spine");
+    } catch {
+      try {
+        const spine = await spineChapterFiles();
+        writerChapterFiles = Array.from(new Set((spine.targets || []).filter((f) => f && state.zip && state.zip.file(f) && isHtmlFile(f))));
+      } catch { writerChapterFiles = []; }
+      writerChapterRows = writerChapterFiles.map((f) => ({ target: f, title: baseName(f) }));
+    }
+  }
+  function outlineLinkedIndex(n) {
+    if (!n || !n.linkPath) return -1;
+    return writerChapterRows.findIndex((r) => r.target === n.linkPath);
+  }
+  function outlineSortKey(n) {
+    const i = outlineLinkedIndex(n);
+    if (i >= 0) return i;
+    if (n && n.type === "volume") {
+      const childIdx = (state.writer.outline.nodes || [])
+        .filter((x) => x.parentId === n.id && x.type === "chapter")
+        .map((x) => outlineLinkedIndex(x))
+        .filter((x) => x >= 0);
+      if (childIdx.length) return Math.min(...childIdx);
+    }
+    return 1e9 + (state.writer.outline.nodes.indexOf(n) || 0);
+  }
+  function outlineCompare(a, b) {
+    const ak = outlineSortKey(a), bk = outlineSortKey(b);
+    if (ak !== bk) return ak - bk;
+    return state.writer.outline.nodes.indexOf(a) - state.writer.outline.nodes.indexOf(b);
+  }
+  function computeVolumeRanges() {
+    const nodes = state.writer?.outline.nodes || [];
+    const rows = writerChapterRows;
+    const idx = new Map(rows.map((r, i) => [r.target, i]));
+    const starts = nodes
+      .filter((n) => n.type === "volume" && n.linkPath && idx.has(n.linkPath))
+      .map((n) => ({ volume: n, start: idx.get(n.linkPath) }))
+      .sort((a, b) => a.start - b.start || (nodes.indexOf(a.volume) - nodes.indexOf(b.volume)));
+    return starts.map((s, i) => ({ ...s, end: i + 1 < starts.length ? starts[i + 1].start : rows.length }));
+  }
+  function applyVolumeRanges() {
+    if (!state.writer || !writerChapterRows.length) return false;
+    const nodes = state.writer.outline.nodes;
+    const rows = writerChapterRows;
+    const idx = new Map(rows.map((r, i) => [r.target, i]));
+    const ranges = computeVolumeRanges();
+    for (const n of nodes) if (n.type === "volume" && n.parentId) n.parentId = "";
+    let changed = false;
+    if (ranges.length) {
+      const linkedChapters = nodes.filter((n) => n.type === "chapter" && n.linkPath && idx.has(n.linkPath));
+      for (const ch of linkedChapters) {
+        const at = idx.get(ch.linkPath);
+        let parent = "";
+        for (const r of ranges) if (r.start <= at) parent = r.volume.id;
+        if (ch.parentId !== parent) { ch.parentId = parent; changed = true; }
+      }
+    }
+    const inRangePaths = new Set();
+    for (const r of ranges) {
+      for (let i = r.start; i < r.end; i++) {
+        const row = rows[i];
+        inRangePaths.add(row.target);
+        let ch = nodes.find((n) => n.type === "chapter" && n.linkPath === row.target);
+        if (!ch) {
+          ch = {
+            id: newWriterId("n"), parentId: r.volume.id, type: "chapter",
+            title: row.title || baseName(row.target), summary: "", status: "idea",
+            linkPath: row.target, linkFragment: "", auto: true,
+          };
+          nodes.push(ch);
+          changed = true;
+        } else if (ch.parentId !== r.volume.id) {
+          ch.parentId = r.volume.id;
+          changed = true;
+        }
+      }
+    }
+    // 自动生成的章节不再属于任何卷，且没有用户添加的子场景时，清掉
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const n = nodes[i];
+      if (n.type === "chapter" && n.auto && n.linkPath && !inRangePaths.has(n.linkPath) && !nodes.some((x) => x.parentId === n.id)) {
+        nodes.splice(i, 1);
+        changed = true;
+      }
+    }
+    if (changed) scheduleWriterPersist();
+    return changed;
   }
   function fillWriterChapterSelect(select, selected) {
     if (!select) return;
@@ -3597,6 +3683,7 @@
     $("writerDock").hidden = false;
     $("writerBtn").classList.add("active");
     await refreshWriterChapterFiles();
+    applyVolumeRanges();
     if (!currentOutlineNode() && state.writer.outline.nodes.length) state.writerOutlineId = state.writer.outline.nodes[0].id;
     if (!currentTimeline() && state.writer.timelines.length) state.writerTimelineId = state.writer.timelines[0].id;
     renderOutlineTree();
@@ -3648,13 +3735,18 @@
     }
     const parts = [];
     const walk = (parentId, depth) => {
-      for (const n of byParent.get(parentId) || []) {
+      for (const n of (byParent.get(parentId) || []).slice().sort(outlineCompare)) {
         const status = n.status || "idea";
         const linked = n.linkPath ? baseName(n.linkPath) : "";
+        let linkText = linked ? "↗ " + escapeHtml(linked) : "";
+        if (n.type === "volume") {
+          const cnt = (state.writer.outline.nodes || []).filter((x) => x.parentId === n.id && x.type === "chapter").length;
+          if (cnt) linkText += (linkText ? " · " : "") + cnt + " 章";
+        }
         parts.push('<div class="writer-tree-row' + (n.id === state.writerOutlineId ? " selected" : "") + '" data-id="' + escapeHtml(n.id) + '" style="padding-left:' + (7 + depth * 14) + 'px">' +
           '<span class="wt-type">' + escapeHtml(OUTLINE_TYPE_LABEL[n.type] || "章") + '</span>' +
           '<span class="wt-main"><span class="wt-title">' + escapeHtml(n.title || "未命名") + '</span>' +
-          (linked ? '<span class="wt-link" title="关联章节：' + escapeHtml(n.linkPath) + '">↗ ' + escapeHtml(linked) + '</span>' : "") +
+          (linkText ? '<span class="wt-link" title="关联章节：' + escapeHtml(n.linkPath || "") + '">' + linkText + '</span>' : "") +
           '</span><span class="wt-dot ' + escapeHtml(status) + '"></span></div>');
         walk(n.id, depth + 1);
       }
@@ -3682,9 +3774,24 @@
       return;
     }
     showWriterInspector("outline");
+    const isVol = node.type === "volume";
     $("writerOutlineKindTitle").textContent = (OUTLINE_TYPE_LABEL[node.type] || "大纲") + "节点";
-    $("writerOutlineChild").textContent = node.type === "volume" ? "＋章" : "＋场景";
+    $("writerOutlineChild").textContent = isVol ? "＋章" : "＋场景";
     $("writerOutlineSibling").textContent = "＋同级" + (OUTLINE_TYPE_LABEL[node.type] || "");
+    $("writerOutlineLinkLabel").textContent = isVol ? "卷起始章节（范围边界）" : "关联章节";
+    let help = isVol
+      ? "卷的起始章节决定范围：从这一章开始，到下一卷起始章之前的章节会自动归入本卷。"
+      : node.type === "chapter"
+        ? "章是正文单元；关联章节后可以在故事结构里显示文件，双击打开。"
+        : "场景是章里的一段；场景不参与按章分卷，挂在所属章下面。";
+    if (isVol && node.linkPath) {
+      const range = computeVolumeRanges().find((r) => r.volume.id === node.id);
+      if (range && range.end > range.start) {
+        const rows = writerChapterRows;
+        help += " 当前范围：" + (rows[range.start]?.title || "起始章") + " ～ " + (rows[range.end - 1]?.title || "末章") + "（" + (range.end - range.start) + " 章）。";
+      }
+    }
+    $("writerOutlineHelp").textContent = help;
     $("writerOutlineTitle").value = node.title || "";
     $("writerOutlineType").value = node.type || "chapter";
     $("writerOutlineStatus").value = node.status || "idea";
@@ -3747,6 +3854,7 @@
     let volume = currentOutlineNode()?.type === "volume" ? currentOutlineNode() : nodes.find((n) => n.type === "volume");
     if (!nodes.length) volume = addOutlineNode("", "volume", "正文");
     else if (!volume) volume = addOutlineNode("", "volume", "导入章节");
+    if (!volume.linkPath) volume.linkPath = rows[0].target;
     const linked = new Set(nodes.filter((n) => n.type === "chapter" && n.linkPath).map((n) => n.linkPath));
     let added = 0;
     for (const row of rows) {
@@ -3762,6 +3870,7 @@
     if (added) {
       state.writerOutlineId = volume.id;
       scheduleWriterPersist();
+      applyVolumeRanges();
       renderOutlineTree();
       await renderOutlineForm();
       status("已从 EPUB 章节生成 " + added + " 个章节点");
@@ -3808,7 +3917,10 @@
     const ids = outlineDescendantIds(node.id);
     if (!confirm("删除「" + node.title + "」" + (ids.size > 1 ? "及其 " + (ids.size - 1) + " 个子节点" : "") + "？")) return;
     state.writer.outline.nodes = state.writer.outline.nodes.filter((n) => !ids.has(n.id));
+    const alive = new Set(state.writer.outline.nodes.map((n) => n.id));
+    for (const n of state.writer.outline.nodes) if (n.parentId && !alive.has(n.parentId)) n.parentId = "";
     for (const t of state.writer.timelines || []) for (const e of t.events || []) if (e.linkType === "outline" && ids.has(e.linkId)) { e.linkType = ""; e.linkId = ""; }
+    if (node.type === "volume") applyVolumeRanges();
     state.writerOutlineId = outlineSiblings(node.parentId || "")[0]?.id || state.writer.outline.nodes[0]?.id || "";
     scheduleWriterPersist();
     renderOutlineTree();
@@ -4191,7 +4303,18 @@
     Object.assign(node, patch);
     scheduleWriterPersist();
     if ("title" in patch || "type" in patch || "status" in patch) renderOutlineTree();
-    if ("linkPath" in patch) $("writerOutlineOpen").disabled = !node.linkPath;
+    if ("linkPath" in patch) {
+      $("writerOutlineOpen").disabled = !node.linkPath;
+      const changed = applyVolumeRanges();
+      if (node.type === "volume" || changed) {
+        renderOutlineTree();
+        renderOutlineForm();
+        if (node.type === "volume") {
+          const range = computeVolumeRanges().find((r) => r.volume.id === node.id);
+          if (range) status("已按卷起始章节重新分卷：本卷 " + (range.end - range.start) + " 章");
+        }
+      }
+    }
   }
   function updateTimelineField(field, value) {
     const t = currentTimeline();
