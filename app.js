@@ -4150,10 +4150,30 @@
     const n = raw / pow;
     return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow;
   }
+  function renderWriterEventList() {
+    const wrap = $("writerTimelineEvents");
+    const count = $("writerEventCount");
+    const t = currentTimeline();
+    if (!wrap) return;
+    if (!t) { wrap.innerHTML = ""; if (count) count.textContent = ""; return; }
+    const events = timelineEventsSorted(t);
+    if (count) count.textContent = events.length ? events.length + " 个" : "";
+    if (!events.length) { wrap.innerHTML = '<div class="writer-empty">还没有事件</div>'; return; }
+    wrap.innerHTML = events.map((e) => {
+      const tm = formatTimelineNumber(e.time) + " " + (t.unit || "");
+      const dur = e.duration ? " → " + formatTimelineNumber(e.time + e.duration) : "";
+      return '<div class="writer-tl-event' + (e.id === state.writerEventId ? " selected" : "") + '" data-id="' + escapeHtml(e.id) + '">' +
+        '<span class="te-time">' + escapeHtml(tm + dur) + '</span>' +
+        '<span class="te-title">' + escapeHtml(e.title || "事件") + '</span></div>';
+    }).join("");
+    wrap.querySelectorAll(".writer-tl-event").forEach((row) => row.addEventListener("click", () => openEventForm(row.dataset.id, t.id)));
+  }
   function renderTimelineForm() {
     const t = currentTimeline();
     if (!t) {
       $("writerTimelineForm").hidden = true;
+      $("writerTimelineEvents").innerHTML = "";
+      $("writerEventCount").textContent = "";
       if (currentOutlineNode()) renderOutlineForm();
       else showWriterInspector("");
       renderTimelineGraph();
@@ -4171,6 +4191,7 @@
     updateTimelineFlowHint();
     renderTimelineList();
     renderTimelineGraph();
+    renderWriterEventList();
     if (state.writerEventId) {
       const ev = (t.events || []).find((e) => e.id === state.writerEventId);
       if (ev) { populateEventForm(ev); $("writerEventForm").hidden = false; }
