@@ -316,7 +316,8 @@
       const icon = document.createElement("span");
       icon.className = "icon";
       const ext = extOf(rel);
-      icon.textContent = /\.(x?html?|htm)$/i.test(rel) ? "H" : ext === ".css" ? "C" : ext === ".js" ? "J" : /\.(png|jpe?g|gif|webp|svg)$/i.test(rel) ? "I" : ext === ".opf" ? "O" : "·";
+      icon.dataset.kind = /\.(x?html?|htm)$/i.test(rel) ? "html" : ext === ".css" ? "css" : ext === ".js" ? "js" : /\.(png|jpe?g|gif|webp|svg)$/i.test(rel) ? "image" : ext === ".opf" ? "opf" : ext === ".xml" || ext === ".ncx" ? "xml" : "file";
+      icon.textContent = icon.dataset.kind === "html" ? "H" : icon.dataset.kind === "css" ? "C" : icon.dataset.kind === "js" ? "J" : icon.dataset.kind === "image" ? "I" : icon.dataset.kind === "opf" ? "O" : "·";
       const name = document.createElement("span");
       name.className = "rel";
       name.textContent = rel;
