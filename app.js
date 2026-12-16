@@ -14,7 +14,7 @@
     current: "", currentMode: "text", dirty: new Set(), loading: false,
     previewToken: 0, blobCache: new Map(), treeFilter: "", saveSeq: 0, loadToken: "", loadPoller: 0,
     edits: new Map(), suppressChange: false, previewTarget: "", previewTimer: 0,
-    previewMode: "flow", previewTheme: "sepia", previewFont: 20, previewKind: "html", paged: null,
+    previewMode: "paged", previewTheme: "sepia", previewFont: 20, previewKind: "html", paged: null,
     deletions: new Set(), opfPath: "", bookHash: "", draftKey: "", draftTimer: 0, saving: false,
     validation: null, wrap: true, autoSaveMs: 5000, autoSaveTimer: 0,
     cmDocs: new Map(), binaryDoc: null, readerPrefs: null, followReader: false,
@@ -23,7 +23,7 @@
     writer: null, writerTab: "outline", writerOutlineId: "", writerTimelineId: "", writerEventId: "", writerEventNew: false,
   };
   let cm = null;
-  const THEMES = ["lyra", "violet", "emerald", "sunset", "sakura", "light"];
+  const THEMES = ["celestial", "webstorm", "lyra", "violet", "emerald", "sunset", "sakura", "light"];
   const EDITOR_DEFAULT_FONT = '"Noto Serif SC","Source Han Serif SC","Songti SC","SimSun","宋体",serif';
   function applyWrap(on) {
     state.wrap = !!on;
@@ -42,7 +42,7 @@
 
   function status(text, error) {
     const el = $("status");
-    if (el) { el.textContent = text || ""; el.style.color = error ? "#ff8a8a" : "#8b94a6"; }
+    if (el) { el.textContent = text || ""; el.style.color = error ? "var(--danger, #ff8a8a)" : "var(--muted)"; }
   }
   function setEmpty(show, text) {
     const el = $("empty");
@@ -131,13 +131,78 @@
 
   function isTextFile(rel) { return /\.(x?html?|css|js|mjs|xml|opf|ncx|svg|txt|md|json|smil)$/i.test(rel) || rel === "mimetype"; }
   function isHtmlFile(rel) { return /\.(x?html?|htm)$/i.test(rel); }
+  const EPUB_TAG_GROUPS = {
+    doc: ["html", "head", "body", "meta", "title", "link", "base", "package", "metadata", "manifest", "spine", "guide", "ncx", "navmap", "navpoint", "navlabel", "content"],
+    style: ["style"],
+    script: ["script", "noscript", "template"],
+    block: ["div", "section", "article", "header", "footer", "main", "aside", "nav", "figure", "figcaption", "details", "summary", "dialog", "hgroup"],
+    heading: ["h1", "h2", "h3", "h4", "h5", "h6"],
+    text: ["p", "blockquote", "pre", "code", "hr", "br", "abbr", "cite", "kbd", "samp", "small", "time", "mark", "address", "wbr"],
+    inline: ["a", "span", "strong", "em", "b", "i", "u", "s", "del", "ins", "sub", "sup", "ruby", "rt", "rp", "bdi", "bdo", "q", "var", "dfn"],
+    list: ["ul", "ol", "li", "dl", "dt", "dd", "menu", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col", "item", "itemref", "reference"],
+    form: ["form", "label", "input", "button", "select", "option", "optgroup", "textarea", "fieldset", "legend", "datalist", "output", "progress", "meter"],
+    media: ["img", "video", "audio", "canvas", "svg", "path", "g", "circle", "rect", "line", "polygon", "polyline", "ellipse", "defs", "use", "symbol", "picture", "source", "track", "iframe", "image"],
+  };
+  const EPUB_TAG_LOOKUP = (() => {
+    const map = {};
+    for (const [grp, names] of Object.entries(EPUB_TAG_GROUPS)) {
+      for (const n of names) map[n] = grp;
+    }
+    return map;
+  })();
+  function registerWebStormMarkupMode(modeName, baseModeName) {
+    if (!window.CodeMirror || CodeMirror.modes[modeName]) return;
+    CodeMirror.defineMode(modeName, function (config) {
+      const base = CodeMirror.getMode(config, baseModeName);
+      return {
+        startState: function () { return { inner: base.startState() }; },
+        copyState: function (st) { return { inner: base.copyState(st.inner) }; },
+        token: function (stream, st) {
+          const style = base.token(stream, st.inner);
+          const text = stream.current() || "";
+          if (style && style.indexOf("tag") >= 0) {
+            if (style.indexOf("bracket") >= 0) return style;
+            const cleaned = text.replace(/^<\/?/, "");
+            const m = cleaned.match(/^([a-zA-Z][\w:-]*)/);
+            if (m) {
+              const rawName = m[1].toLowerCase();
+              const localName = rawName.indexOf(":") >= 0 ? rawName.split(":").pop() : rawName;
+              const grp = EPUB_TAG_LOOKUP[localName] || (rawName.indexOf(":") >= 0 ? "ns" : (rawName.indexOf("-") > 0 ? "component" : "other"));
+              return style + " ht-" + grp;
+            }
+          }
+          if (style && style.indexOf("attribute") >= 0) {
+            const attr = text.trim().toLowerCase();
+            if (/^on[a-z]+$/.test(attr)) return style + " ws-attr-event";
+            if (attr === "id" || attr === "class" || attr === "style" || attr === "href" || attr === "src" || attr === "name" || attr === "xmlns" || attr.startsWith("xml:") || attr.startsWith("epub:")) return style + " ws-attr-core";
+            if (attr.startsWith("data-") || attr.startsWith("aria-")) return style + " ws-attr-data";
+          }
+          if (text && /^&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z][\w-]*);$/.test(text)) {
+            return (style ? style + " " : "") + "ws-entity";
+          }
+          return style;
+        },
+        indent: function (st, textAfter, line) {
+          return base.indent ? base.indent(st.inner, textAfter, line) : CodeMirror.Pass;
+        },
+        blankLine: function (st) { if (base.blankLine) base.blankLine(st.inner); },
+        innerMode: function (st) { return { state: st.inner, mode: base }; },
+      };
+    });
+  }
   function modeFor(rel) {
     const ext = extOf(rel);
     if (ext === ".css") return "css";
     if (ext === ".js" || ext === ".mjs") return "javascript";
-    if (ext === ".xml" || ext === ".opf" || ext === ".ncx" || ext === ".svg" || ext === ".smil") return "xml";
-    if (/\.(x?html?|htm)$/i.test(rel)) return "htmlmixed";
+    if (ext === ".xml" || ext === ".opf" || ext === ".ncx" || ext === ".svg" || ext === ".smil") return "lyra-xml";
+    if (/\.(x?html?|htm)$/i.test(rel)) return "lyra-xhtml";
     return "text";
+  }
+  function modeLabelFor(rel) {
+    const m = modeFor(rel);
+    if (m === "lyra-xhtml") return "xhtml";
+    if (m === "lyra-xml") return "xml";
+    return m || "text";
   }
   function mimeFor(rel) {
     const ext = extOf(rel);
@@ -360,7 +425,7 @@
     if (isHtmlFile(rel)) state.previewTarget = rel;
     renderTree();
     $("currentFile").textContent = rel;
-    $("fileMode").textContent = modeFor(rel) || "text";
+    $("fileMode").textContent = modeLabelFor(rel);
     cm.setOption("readOnly", false);
     let doc = state.cmDocs.get(rel);
     if (!doc) { doc = CodeMirror.Doc(text, modeFor(rel)); state.cmDocs.set(rel, doc); }
@@ -478,19 +543,28 @@
     for (const style of Array.from(doc.querySelectorAll("style"))) {
       style.textContent = await rewriteCss(style.textContent || "", baseDir);
     }
+    const ps = previewSettings();
+    const pt = ps.theme || PREVIEW_THEMES.sepia;
+    const darkFlow = pt.dark
+      ? "html,body,body h1,body h2,body h3,body h4,body h5,body h6,body p,body li,body div,body span,body blockquote{color:" + pt.fg + "!important}body,body div,body section,body article,body p{background-color:transparent!important}html,body{background:" + pt.page + "!important}a{color:" + pt.accent + "!important}"
+      : "html,body{background:" + pt.page + ";color:" + pt.fg + "}h1,h2,h3{color:" + pt.fg + "}a{color:" + pt.accent + "}";
     const guard = doc.createElement("style");
     guard.id = "lyra-preview-guard";
-    guard.textContent = "html,body{max-width:100%;overflow:auto!important;overflow-wrap:anywhere;word-break:break-word}html{font-family:" + EDITOR_DEFAULT_FONT + "}img,svg,video,table,pre{max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}table{table-layout:fixed;width:100%}";
+    guard.textContent = "html,body{max-width:100%;overflow:auto!important;overflow-wrap:anywhere;word-break:break-word;margin:0;padding:26px 34px;box-sizing:border-box;font-size:" + ps.font + "px;line-height:" + ps.line + "}html{font-family:" + EDITOR_DEFAULT_FONT + "}p{margin:0 0 1em}img,svg,video,table,pre{max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}table{table-layout:fixed;width:100%}" + darkFlow;
     (doc.head || doc.documentElement).appendChild(guard);
     return (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : "<!doctype html>") + doc.documentElement.outerHTML;
   }
   // ---------- 分页预览：尽量贴近阅读器的整页排版 ----------
   const PREVIEW_THEMES = {
-    sepia: { outer: "#24211d", page: "#f5f0e6", fg: "#2b2620", accent: "#8a5a2b" },
-    paper: { outer: "#20242a", page: "#ffffff", fg: "#1a1a1a", accent: "#2f6fed" },
-    green: { outer: "#17211b", page: "#e9f0e6", fg: "#28402a", accent: "#2e6b45" },
-    dark: { outer: "#0c0c0e", page: "#17181b", fg: "#d9dde3", accent: "#66ccff" },
-    nightblue: { outer: "#060a12", page: "#0a1120", fg: "#b8d4ff", accent: "#6aa8ff" },
+    sepia: { outer: "#24211d", page: "#f5f0e6", fg: "#2b2620", accent: "#8a5a2b", dark: false },
+    parchment: { outer: "#24211d", page: "#f6efe2", fg: "#2e251a", accent: "#8a5a2b", dark: false },
+    paper: { outer: "#20242a", page: "#ffffff", fg: "#1a1a1a", accent: "#2f6fed", dark: false },
+    green: { outer: "#17211b", page: "#e9f0e6", fg: "#28402a", accent: "#2e6b45", dark: false },
+    sage: { outer: "#17211b", page: "#e6f0e8", fg: "#203827", accent: "#2e6b45", dark: false },
+    celestial: { outer: "#070d1f", page: "#0f172a", fg: "#e2ecff", accent: "#72f4ff", dark: true },
+    dark: { outer: "#0c0c0e", page: "#17181b", fg: "#d9dde3", accent: "#66ccff", dark: true },
+    obsidian: { outer: "#06070a", page: "#0b0c10", fg: "#dcdfe6", accent: "#72f4ff", dark: true },
+    nightblue: { outer: "#060a12", page: "#0a1120", fg: "#b8d4ff", accent: "#6aa8ff", dark: true },
   };
   function previewTheme() { return PREVIEW_THEMES[state.previewTheme] || PREVIEW_THEMES.sepia; }
   function parseReaderPrefsFromQuery() {
@@ -570,7 +644,8 @@
       #lyra-page-content{color:${t.fg};column-fill:auto;overflow:visible;font-size:${ps.font}px;line-height:${ps.line};transition:transform .18s ease}
       #lyra-page-content img{max-width:100%!important;height:auto!important}
       #lyra-page-content a{color:${t.accent}}
-      #lyra-page-content h1,#lyra-page-content h2,#lyra-page-content h3{color:${t.fg};line-height:1.35}
+      #lyra-page-content h1,#lyra-page-content h2,#lyra-page-content h3,#lyra-page-content h4,#lyra-page-content h5,#lyra-page-content h6{color:${t.fg}!important;line-height:1.35}
+      ${t.dark ? `#lyra-page-content,#lyra-page-content p,#lyra-page-content li,#lyra-page-content div,#lyra-page-content span,#lyra-page-content blockquote{color:${t.fg}!important;background-color:transparent!important}` : ""}
       #lyra-page-content p{margin:0 0 1em}
       #lyra-page-content,#lyra-page-content *{overflow-wrap:anywhere!important;word-break:break-word!important;max-width:100%!important}
       #lyra-page-content pre{white-space:pre-wrap!important;overflow-wrap:anywhere!important}
@@ -1052,7 +1127,11 @@
     try {
       const doc = new DOMParser().parseFromString(text, "application/xml");
       const err = doc.getElementsByTagName("parsererror");
-      return err && err.length ? (err[0].textContent || "XML 解析失败").slice(0, 220) : "";
+      if (!err || !err.length) return "";
+      const raw = (err[0].textContent || "XML 解析失败").replace(/\s+/g, " ").trim();
+      const loc = /line\s+(\d+)\s+at\s+column\s+(\d+)\s*:\s*(.+?)(?:Below is a rendering|$)/i.exec(raw);
+      if (loc) return `第 ${loc[1]} 行第 ${loc[2]} 列：${loc[3].trim()}`;
+      return raw.replace(/^This page contains the following errors:\s*/i, "").replace(/Below is a rendering[\s\S]*$/i, "").trim();
     } catch (e) { return String(e && e.message || e); }
   }
   function resolveHrefFile(baseFile, href) {
@@ -2826,15 +2905,15 @@
       state.followReader = $("followReader").checked;
       try { localStorage.setItem("lyra.epubEditor.followReader", state.followReader ? "1" : "0"); } catch { }
       updatePreviewControls();
-      if (state.previewMode === "paged") rerenderPreview();
+      rerenderPreview();
     });
     $("flowBtn").addEventListener("click", () => { state.previewMode = "flow"; updatePreviewControls(); rerenderPreview(); try { localStorage.setItem("lyra.epubEditor.previewMode", "flow"); } catch { } });
     $("pagedBtn").addEventListener("click", () => { state.previewMode = "paged"; updatePreviewControls(); rerenderPreview(); try { localStorage.setItem("lyra.epubEditor.previewMode", "paged"); } catch { } });
     $("pagePrev").addEventListener("click", () => turnPreviewPage(-1));
     $("pageNext").addEventListener("click", () => turnPreviewPage(1));
-    $("previewTheme").addEventListener("change", () => { state.followReader = false; try { localStorage.setItem("lyra.epubEditor.followReader", "0"); } catch { } state.previewTheme = $("previewTheme").value; updatePreviewControls(); if (state.previewMode === "paged") rerenderPreview(); try { localStorage.setItem("lyra.epubEditor.previewTheme", state.previewTheme); } catch { } });
-    $("fontDown").addEventListener("click", () => { state.followReader = false; try { localStorage.setItem("lyra.epubEditor.followReader", "0"); } catch { } state.previewFont = Math.max(14, state.previewFont - 1); updatePreviewControls(); if (state.previewMode === "paged") rerenderPreview(); try { localStorage.setItem("lyra.epubEditor.previewFont", String(state.previewFont)); } catch { } });
-    $("fontUp").addEventListener("click", () => { state.followReader = false; try { localStorage.setItem("lyra.epubEditor.followReader", "0"); } catch { } state.previewFont = Math.min(32, state.previewFont + 1); updatePreviewControls(); if (state.previewMode === "paged") rerenderPreview(); try { localStorage.setItem("lyra.epubEditor.previewFont", String(state.previewFont)); } catch { } });
+    $("previewTheme").addEventListener("change", () => { state.followReader = false; try { localStorage.setItem("lyra.epubEditor.followReader", "0"); } catch { } state.previewTheme = $("previewTheme").value; updatePreviewControls(); rerenderPreview(); try { localStorage.setItem("lyra.epubEditor.previewTheme", state.previewTheme); } catch { } });
+    $("fontDown").addEventListener("click", () => { state.followReader = false; try { localStorage.setItem("lyra.epubEditor.followReader", "0"); } catch { } state.previewFont = Math.max(14, state.previewFont - 1); updatePreviewControls(); rerenderPreview(); try { localStorage.setItem("lyra.epubEditor.previewFont", String(state.previewFont)); } catch { } });
+    $("fontUp").addEventListener("click", () => { state.followReader = false; try { localStorage.setItem("lyra.epubEditor.followReader", "0"); } catch { } state.previewFont = Math.min(32, state.previewFont + 1); updatePreviewControls(); rerenderPreview(); try { localStorage.setItem("lyra.epubEditor.previewFont", String(state.previewFont)); } catch { } });
     try {
       state.previewMode = localStorage.getItem("lyra.epubEditor.previewMode") === "paged" ? "paged" : "flow";
       state.previewTheme = localStorage.getItem("lyra.epubEditor.previewTheme") || "sepia";
@@ -2871,7 +2950,7 @@
     $("fontCancel").addEventListener("click", closeFontPanel);
     $("fontApply").addEventListener("click", () => applyBookFont($("fontPreset").value, !$("fontPreset").value).catch((e) => status(e.message, true)));
     $("fontClear").addEventListener("click", () => applyBookFont("", true).catch((e) => status(e.message, true)));
-    try { applyTheme(localStorage.getItem("lyra.epubEditor.theme") || "lyra"); } catch { applyTheme("lyra"); }
+    try { applyTheme(localStorage.getItem("lyra.epubEditor.theme") || "celestial"); } catch { applyTheme("celestial"); }
     $("saveBtn").addEventListener("click", () => saveBook());
     if (EMBEDDED) {
       $("backBtn").hidden = false;
@@ -4573,8 +4652,10 @@
   }
 
   function initEditor() {
+    registerWebStormMarkupMode("lyra-xhtml", "htmlmixed");
+    registerWebStormMarkupMode("lyra-xml", "xml");
     cm = CodeMirror.fromTextArea($("code"), {
-      lineNumbers: true, mode: "htmlmixed", lineWrapping: false, indentUnit: 2,
+      lineNumbers: true, mode: "lyra-xhtml", lineWrapping: false, indentUnit: 2,
       viewportMargin: 40, autoCloseBrackets: true, matchBrackets: true,
       extraKeys: {
         "Ctrl-/": toggleEpubComment, "Cmd-/": toggleEpubComment,
@@ -4620,5 +4701,17 @@
       loadFromHost();
     }
   }
+  window.__LyraEpubEditorApi = {
+    state,
+    status,
+    callHost,
+    importAssetFiles,
+    setAssetCover,
+    flushDocEditor,
+    updateDocWordCount,
+    openEntry,
+    renderPreview,
+    entryText,
+  };
   boot();
 })();

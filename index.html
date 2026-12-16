@@ -957,6 +957,7 @@ html[data-theme="sakura"] .meta-fields input,html[data-theme="sakura"] .meta-fie
 @media (max-width:1320px){#topbar button{padding:0 8px;font-size:10.5px}.topbar-group{gap:2px}.topbar-group + .topbar-group{padding-left:6px;margin-left:0}}
 
 </style>
+<link rel="stylesheet" href="lumina-theme.css?v=2.1.0">
 </head><body>
 <header id="topbar">
   <button id="backBtn" class="back-btn" type="button" hidden title="返回阅读 (Esc)">← 返回阅读</button>
@@ -964,6 +965,7 @@ html[data-theme="sakura"] .meta-fields input,html[data-theme="sakura"] .meta-fie
   <div class="topbar-group">
     <button id="saveBtn" class="primary" title="保存 (Ctrl+S)" disabled>保存</button>
     <button id="reloadBtn" title="重新加载">重新加载</button>
+    <button id="exportMenuBtn" type="button" title="导出 EPUB 副本 / 纯文本 TXT / 单页 HTML">导出 ▾</button>
   </div>
   <div class="topbar-group">
     <button id="findBtn" title="查找 / 替换 (Ctrl+F)">查找</button>
@@ -990,6 +992,8 @@ html[data-theme="sakura"] .meta-fields input,html[data-theme="sakura"] .meta-fie
     <option value="60000">60 秒</option>
   </select>
   <select id="themeSelect" class="theme-select" title="界面主题">
+    <option value="celestial">星璃穹境</option>
+    <option value="webstorm">WebStorm 暗夜</option>
     <option value="lyra">经典蓝</option>
     <option value="violet">深空紫</option>
     <option value="emerald">森林绿</option>
@@ -1033,6 +1037,8 @@ html[data-theme="sakura"] .meta-fields input,html[data-theme="sakura"] .meta-fie
       <div class="doc-toolbar">
         <button type="button" data-doc-cmd="bold" title="加粗 (Ctrl+B)"><b>B</b></button>
         <button type="button" data-doc-cmd="italic" title="斜体 (Ctrl+I)"><i>I</i></button>
+        <button type="button" data-doc-cmd="underline" title="下划线 (Ctrl+U)"><u>U</u></button>
+        <button type="button" data-doc-cmd="strikeThrough" title="删除线"><s>S</s></button>
         <span class="doc-sep"></span>
         <button type="button" data-doc-block="h1" title="一级标题">H1</button>
         <button type="button" data-doc-block="h2" title="二级标题">H2</button>
@@ -1040,8 +1046,15 @@ html[data-theme="sakura"] .meta-fields input,html[data-theme="sakura"] .meta-fie
         <button type="button" data-doc-block="p" title="正文">正文</button>
         <button type="button" data-doc-block="blockquote" title="引用">引用</button>
         <span class="doc-sep"></span>
+        <button type="button" data-doc-cmd="justifyLeft" title="左对齐">⫷</button>
+        <button type="button" data-doc-cmd="justifyCenter" title="居中对齐">≡</button>
+        <button type="button" data-doc-cmd="justifyRight" title="右对齐">⫸</button>
+        <span class="doc-sep"></span>
         <button type="button" data-doc-cmd="insertUnorderedList" title="无序列表">• 列表</button>
         <button type="button" data-doc-cmd="insertOrderedList" title="有序列表">1. 列表</button>
+        <button id="docInsertHrBtn" type="button" title="插入分割线">―</button>
+        <button id="docInsertRubyBtn" type="button" title="插入注音 (<ruby>)">注音</button>
+        <button id="docAutoFormatBtn" type="button" class="accent-tool" title="一键中文排版优化">✨排版</button>
         <span class="doc-sep"></span>
         <button type="button" data-doc-cmd="undo" title="撤销">撤销</button>
         <button type="button" data-doc-cmd="redo" title="重做">重做</button>
@@ -1067,9 +1080,13 @@ html[data-theme="sakura"] .meta-fields input,html[data-theme="sakura"] .meta-fie
         <label class="follow-reader" title="分页预览直接使用阅读器当前主题、字号、行高和页宽"><input id="followReader" type="checkbox">跟随阅读器</label>
         <select id="previewTheme" class="preview-select" title="阅读主题">
           <option value="sepia">米黄</option>
+          <option value="parchment">羊皮纸</option>
           <option value="paper">白纸</option>
           <option value="green">护眼绿</option>
+          <option value="sage">护眼青</option>
+          <option value="celestial">星璃暗夜</option>
           <option value="dark">暗色</option>
+          <option value="obsidian">曜石黑</option>
           <option value="nightblue">夜蓝</option>
         </select>
         <div class="font-tools" title="阅读字号">
@@ -1183,6 +1200,7 @@ html[data-theme="sakura"] .meta-fields input,html[data-theme="sakura"] .meta-fie
     <div class="assets-head"><span>图片与封面</span><span id="assetsCount" class="assets-count"></span></div>
     <div class="assets-toolbar">
       <label class="assets-import">导入图片<input id="assetFiles" type="file" accept="image/*" multiple hidden></label>
+      <button id="assetGenCoverBtn" type="button" class="assets-gen-btn" title="根据书名与作者自动生成星璃典藏封面">✦ 生成星璃封面</button>
       <span id="assetInfo" class="assets-info">点击图片卡片选中</span>
     </div>
     <div id="assetsGrid" class="assets-grid"></div>
@@ -1265,11 +1283,17 @@ html[data-theme="sakura"] .meta-fields input,html[data-theme="sakura"] .meta-fie
     </div>
   </div>
 </div>
+<div id="exportMenu" class="export-menu" hidden>
+  <button id="exportEpubBtn" type="button">📘 导出为新 .epub 文件…</button>
+  <button id="exportTxtBtn" type="button">📄 导出全书为纯文本 .txt…</button>
+  <button id="exportHtmlBtn" type="button">🌐 导出为单页网页 .html…</button>
+</div>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/codemirror/codemirror.min.js"></script>
 <script src="vendor/codemirror/mode/xml/xml.min.js"></script>
 <script src="vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="vendor/codemirror/mode/css/css.min.js"></script>
 <script src="vendor/codemirror/mode/javascript/javascript.min.js"></script>
-<script src="app.js?v=1.0.57"></script>
+<script src="app.js?v=2.0.0"></script>
+<script src="editor-enhancements.js?v=2.0.0"></script>
 </body></html>
